@@ -11577,6 +11577,44 @@ mod projectile_can_break_tests {
             assert_eq!(block(game), "minecraft:air");
         });
     }
+
+    /// Chunk save (`Game::save_projectile`): when the live projectile carries
+    /// no predicate (a saved one rejected on load), the loaded compound's
+    /// raw overlay must not resurrect it; vanilla writes `can_break` only
+    /// when non-null.
+    #[test]
+    #[ignore = "daily"]
+    fn chunk_save_does_not_resurrect_a_dropped_can_break() {
+        with_game(|game| {
+            game.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)),
+            );
+            let mut arrow = shot(
+                ProjectileKind::Arrow {
+                    base_damage: 2.0,
+                    critical: false,
+                    effect: None,
+                },
+                Who::Mob(77),
+                42,
+            );
+            arrow.position = Vec3::new(1.0, 200.0, 1.0);
+            game.creatures.projectiles.push(arrow);
+            let raw = horizon_core::nbt::parse_snbt(
+                "{id:\"minecraft:arrow\",Pos:[1d,200d,1d],can_break:{blocks:\"minecraft:chorus_flower\"}}",
+            )
+            .unwrap()
+            .0;
+            game.persist.raw.insert(42, raw);
+            let keys = std::collections::HashSet::from([(0, 0)]);
+            let (_, saved) = game.save_projectile(0, &keys).unwrap();
+            assert!(
+                saved.get("can_break").is_none(),
+                "a dropped can_break must not be resurrected by the raw overlay: {saved:?}"
+            );
+        });
+    }
 }
 
 #[cfg(test)]
