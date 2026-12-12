@@ -2419,8 +2419,11 @@ impl Game<'_> {
 
     /// `RedStoneOreBlock.spawnParticles`: a red dust puff for each face of the
     /// ore that is not against a solid block. Non-axis coordinates draw from
-    /// the client level random, x then y then z. It is `level.addParticle`, so
-    /// only the local player's own click or step draws it, not a guest's turn.
+    /// the level random, x then y then z: the server's `world.random` on the
+    /// server (`interact`/`attack`, whose `addParticle` draws still count),
+    /// the client level random in remote prediction. It is
+    /// `level.addParticle`, so only the local player's own click or step
+    /// draws it, not a guest's turn.
     pub(super) fn redstone_ore_particles(&mut self, pos: [i32; 3]) {
         if self.lan_acting.is_some()
             || !matches!(
@@ -2449,6 +2452,8 @@ impl Game<'_> {
             for axis in 0..3 {
                 at[axis] = if step[axis] != 0 {
                     0.5 + 0.5625 * f64::from(step[axis])
+                } else if self.remote.is_none() && !self.options.execution_role.is_client() {
+                    f64::from(self.world.random.next_float())
                 } else {
                     f64::from(self.particles.level_random().next_float())
                 };
