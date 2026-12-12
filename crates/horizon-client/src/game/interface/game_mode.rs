@@ -102,6 +102,19 @@ impl Game<'_> {
         self.refresh_saved_hotbars();
     }
 
+    /// The bare survival `InventoryScreen` is open: no chest, station, mount
+    /// or crafting-table menu drawn on the same `Screen` (their side state
+    /// is what `screen_label` tells those apart by, and a 3×3 crafting grid
+    /// is a crafting table's). Only its `containerTick` swaps to the creative
+    /// screen in vanilla; the container screens' ticks do not.
+    pub(super) fn bare_inventory_open(&self) -> bool {
+        self.screen == Screen::Inventory
+            && self.station.is_none()
+            && self.container.is_none()
+            && !self.mount_active()
+            && self.craft_size != 3
+    }
+
     pub(in crate::game) fn spectator(&self) -> bool {
         self.mode == GameMode::Spectator
     }
@@ -578,6 +591,30 @@ mod tests {
         let mut abilities = PlayerAbilities::default();
         abilities.update_for_mode(1);
         game.acting_abilities = Some(abilities);
+        let _ = game.tick();
+        assert!(game.screen == Screen::Creative);
+    }
+
+    /// A container menu drawn on the inventory screen is not
+    /// `InventoryScreen`: with instabuild held it stays open over ticks, and
+    /// only the bare inventory behind it swaps once the container closes.
+    #[test]
+    #[ignore = "daily"]
+    fn a_container_menu_does_not_swap_to_creative_on_instabuild() {
+        use horizon_client::lan::abilities::PlayerAbilities;
+        let mut resources = None;
+        let mut game = crate::game::native_machines::tests::server_game(&mut resources);
+        game.options.execution_role = crate::game::execution_role::ExecutionRole::Client;
+        game.screen = Screen::Inventory;
+        game.container = Some((0, 64, 0));
+        let mut abilities = PlayerAbilities::default();
+        abilities.update_for_mode(1);
+        game.acting_abilities = Some(abilities);
+        for _ in 0..2 {
+            let _ = game.tick();
+            assert!(game.screen == Screen::Inventory, "the container stays open");
+        }
+        game.container = None;
         let _ = game.tick();
         assert!(game.screen == Screen::Creative);
     }

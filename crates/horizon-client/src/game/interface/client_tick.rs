@@ -28,9 +28,11 @@ impl Game<'_> {
                 // cursor; no `removed` on a client player.
                 self.set_screen(Screen::Inventory);
             }
-        } else if self.screen == Screen::Inventory && self.instabuild() {
+        } else if self.bare_inventory_open() && self.instabuild() {
             // InventoryScreen.containerTick: a player who gained infinite
-            // materials keeps an inventory, the creative one.
+            // materials keeps an inventory, the creative one. A container,
+            // station or mount menu drawn on this screen is not the
+            // inventory screen and never swaps.
             self.enter_creative_screen();
         }
         Ok(())
