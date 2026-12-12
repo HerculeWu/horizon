@@ -111,6 +111,7 @@ fn non_arrow_can_break_survives_load_and_save() {
             life: n.life,
             shake: n.shake,
             dealt_damage: n.dealt_damage,
+            critical: n.critical,
             pickup: n.pickup,
             left_owner: n.left_owner,
             has_been_shot: n.has_been_shot,
