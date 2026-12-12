@@ -306,7 +306,11 @@ fn drowned_throw(m: &mut Mob, who: Who, _power: f32, cx: &mut Cx) {
             trident.enchant(e, *l);
         }
     }
-    let mut p = Projectile::new(ProjectileKind::Trident, start, Some(Who::Mob(m.id)));
+    let mut p = Projectile::new(
+        ProjectileKind::Trident { critical: false },
+        start,
+        Some(Who::Mob(m.id)),
+    );
     p.set_arrow_item(&trident);
     p.shoot_own(
         [xd, yd + dist * f64::from(0.2_f32), zd],
