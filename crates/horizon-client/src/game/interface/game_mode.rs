@@ -91,12 +91,19 @@ impl Game<'_> {
 
     /// `InventoryScreen.containerTick`'s swap and the mode change's: the
     /// survival inventory left behind becomes the creative one, its carried
-    /// stack put away first, as the creative screen's constructor ran.
+    /// stack put away first, as the creative screen's constructor ran. The
+    /// swap goes through `set_screen`, so a mod may cancel it or open its
+    /// own screen instead; only a creative screen that actually opens puts
+    /// the carried stack away, and what the inventory cannot take drops
+    /// (`Inventory.placeItemBackInInventory`, via `give_or_drop`).
     pub(super) fn enter_creative_screen(&mut self) {
-        if let Some(c) = self.carried.take() {
-            let _ = self.add_stack_to_inventory(c);
+        self.set_screen(Screen::Creative);
+        if self.screen != Screen::Creative {
+            return;
         }
-        self.screen = Screen::Creative;
+        if let Some(c) = self.carried.take() {
+            self.give_or_drop(c);
+        }
         self.refresh_creative_tabs();
         self.creative_screen.reopen();
         self.refresh_saved_hotbars();
@@ -580,6 +587,51 @@ mod tests {
         game.acting_abilities = Some(abilities);
         let _ = game.tick();
         assert!(game.screen == Screen::Creative);
+    }
+
+    /// Entering the creative screen puts the carried stack away; what a
+    /// full inventory cannot take drops into the world
+    /// (`Inventory.placeItemBackInInventory`) instead of vanishing.
+    #[test]
+    #[ignore = "daily"]
+    fn entering_creative_drops_the_carried_stack_a_full_inventory_cannot_take() {
+        use horizon_client::items::ItemStack;
+        let stack = |item: &str, count: u32| ItemStack {
+            stack_id: horizon_core::provenance::StackId::NONE,
+            item: item.into(),
+            count,
+            damage: 0,
+            extra: None,
+        };
+        let mut resources = None;
+        let mut game = crate::game::native_machines::tests::server_game(&mut resources);
+        game.player = Some(
+            horizon_client::motion::PlayerMotion::new(
+                game.motion,
+                horizon_core::geometry::Vec3::new(0.5, 64.0, 0.5),
+            )
+            .unwrap(),
+        );
+        game.screen = Screen::Inventory;
+        for slot in game.inventory.iter_mut() {
+            *slot = Some(stack("minecraft:stone", 64));
+        }
+        game.offhand = Some(stack("minecraft:stone", 64));
+        game.carried = Some(stack("minecraft:diamond", 3));
+        let dropped_before = game.dropped.len();
+        game.enter_creative_screen();
+        assert!(game.screen == Screen::Creative);
+        assert!(game.carried.is_none(), "the cursor stack is put away");
+        assert_eq!(
+            game.dropped.len(),
+            dropped_before + 1,
+            "the remainder drops"
+        );
+        let dropped = game.dropped.last().expect("a dropped stack");
+        assert_eq!(
+            (&*dropped.stack.item, dropped.stack.count),
+            ("minecraft:diamond", 3)
+        );
     }
 
     #[test]
