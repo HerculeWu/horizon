@@ -606,7 +606,15 @@ def more_steps(args, port, server, checks, report, out, pos):
     rows['portal'] = checks.add('a nether portal lights from fire in its frame', lit, 'portal blocks in the frame' if lit else 'no portal')
     # Three items at ten seconds each, from the furnace's set: read at 60 s after it.
     time.sleep(max(0, t0 + 95 - time.time()))
-    for name, ok, detail in kept_checks(server, site):
+    # A furnace cooks in game time: a server running slow (the crowd's load) has ticked fewer than 30 s by the wall
+    # clock's 60. The check still wants all three ingots; it waits for them, to t0 + 150, instead of reading once.
+    rows_now = kept_checks(server, site)
+    for _ in range(11):
+        if all(ok for name, ok, _ in rows_now if name.startswith('a furnace')) or time.time() > t0 + 150:
+            break
+        time.sleep(5)
+        rows_now = kept_checks(server, site)
+    for name, ok, detail in rows_now:
         rows[name] = checks.add(name, ok, detail)
     went = None
     for _ in range(10):
