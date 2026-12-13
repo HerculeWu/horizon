@@ -320,7 +320,14 @@ impl SessionLock {
 /// POI chunk, player, saved data, advancements and statistics file. Vanilla runs
 /// the latter as it reads each file; Horizon runs them all on opening, which reads
 /// the same data, and region records still older in a world whose level.dat is
-/// current are upgraded as they are read (`upgrade_record`).
+/// current are upgraded as they are read (`upgrade_record`). The non-region
+/// files are the exception: level.dat at the current version does not prove
+/// they were converted, because optimizing a world stamps level.dat when the
+/// run opens (before an upgrader that converts region files only, and a
+/// cancelled run converts none), where vanilla fixes each of those files as
+/// it reads it whatever level.dat says. So a current level.dat with a
+/// non-region file still below the current DataVersion
+/// ([`data_files_need_upgrade`]) runs the same upgrade here.
 pub fn upgrade_older_world(world: &Path) -> Result<()> {
     upgrade_older_world_with(
         world,
@@ -335,7 +342,9 @@ pub fn upgrade_older_world_with(
     let Some(version) = saved_data_version(world) else {
         return Ok(());
     };
-    if version >= i64::from(DATA_VERSION) {
+    if version >= i64::from(DATA_VERSION)
+        && !horizon_world::datafix::files::data_files_need_upgrade(world)
+    {
         return Ok(());
     }
     if version < i64::from(horizon_world::datafix::OLDEST_SUPPORTED) {
@@ -353,8 +362,13 @@ pub fn upgrade_older_world_with(
 }
 /// Whether opening the world needs the data-fixer upgrade path. Saves of 1.8 and before have no
 /// DataVersion, which counts as an upgrade that currently fails with the supported-version error.
+/// A current level.dat whose non-region files were never converted (see
+/// [`upgrade_older_world`]) needs it too.
 pub fn needs_world_upgrade(world: &Path) -> bool {
-    saved_data_version(world).is_some_and(|version| version < i64::from(DATA_VERSION))
+    saved_data_version(world).is_some_and(|version| {
+        version < i64::from(DATA_VERSION)
+            || horizon_world::datafix::files::data_files_need_upgrade(world)
+    })
 }
 fn saved_data_version(world: &Path) -> Option<i64> {
     let root = read_dat(&world.join("level.dat"))?;
@@ -578,13 +592,20 @@ pub fn optimize_datapack_load(world: &Path, resources: &Path) -> std::result::Re
     let enabled = crate::datapack::enabled_ids(saved.as_ref(), &packs, &enabled_features);
     // The topmost enabled pack's file per stem id, as the registry load sees it: packs in
     // selection order (`enabled_ids`, lowest priority first, as `datapack_dimensions`
-    // walks them), so a later-selected pack's stem stands in for an earlier one's.
+    // walks them), so a later-selected pack's stem stands in for an earlier one's. A
+    // pack's `filter.block` hides the matching files of every pack below it
+    // (`MultiPackResourceManager` pushes it into each namespace's manager), so a
+    // hidden broken stem never loads and cannot refuse the optimize; the pack's
+    // own files are not hidden by its own filter.
     let mut stems: std::collections::BTreeMap<String, (&crate::datapack::DataPack, String)> =
         std::collections::BTreeMap::new();
     for pack in enabled
         .iter()
         .filter_map(|id| packs.iter().find(|p| &p.id == id))
     {
+        if let Some(filter) = pack.filter() {
+            stems.retain(|_, (_, file)| !filter.hides_file(file));
+        }
         for file in pack.list_kinds(&["dimension"]) {
             let Some(rest) = file.strip_prefix("data/") else {
                 continue;

@@ -2006,6 +2006,35 @@ fn older_worlds_are_upgraded_on_opening() {
     super::upgrade_older_world(&dir).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A world stamped at the current version when an optimize run opened (and
+/// was cancelled before it converted anything) still has its player file at
+/// the old version: opening it runs the upgrade the stamp skipped, as
+/// vanilla fixes the player file as it reads it.
+#[test]
+fn a_stamped_world_with_an_unconverted_player_file_is_upgraded_on_opening() {
+    use super::*;
+    let dir = std::env::temp_dir().join(format!("horizon-stamped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let current = horizon_world::DATA_VERSION;
+    let old = current - 1;
+    write_dat(
+        &dir.join("level.dat"),
+        Tag::compound([("Data", Tag::compound([("DataVersion", Tag::Int(current))]))]),
+    )
+    .unwrap();
+    let player = dir.join("players/data/a.dat");
+    write_dat(&player, Tag::compound([("DataVersion", Tag::Int(old))])).unwrap();
+    assert!(needs_world_upgrade(&dir));
+    upgrade_older_world(&dir).unwrap();
+    let upgraded = read_dat(&player).unwrap();
+    assert_eq!(
+        number(upgraded.get("DataVersion")),
+        Some(i64::from(current))
+    );
+    assert!(!needs_world_upgrade(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+}
 #[test]
 fn region_files_kept_open_stay_under_vanillas_cache_size() {
     let open_fds = || std::fs::read_dir("/dev/fd").map_or(0, |d| d.count());
@@ -5647,5 +5676,78 @@ fn optimize_load_takes_the_later_selected_packs_stem_as_topmost() {
     assert!(super::optimize_datapack_load(&world, resources.path()).is_ok());
     // `aaa` selected below `bbb`: `bbb`'s broken stem is topmost and refuses.
     let (_dir, world) = optimize_two_pack_fixture(&["file/aaa", "file/bbb"]);
+    assert!(super::optimize_datapack_load(&world, resources.path()).is_err());
+}
+
+/// A world whose pack `aaa` carries a broken `minecraft:shared` stem and
+/// whose pack `bbb` has no stem but a `filter.block` that hides every file
+/// of the packs below it, selected in the given order.
+fn optimize_filter_fixture(enabled: &[&str]) -> (tempfile::TempDir, std::path::PathBuf) {
+    use horizon_core::nbt::Tag;
+    let dir = tempfile::tempdir().unwrap();
+    let world = dir.path().join("world");
+    super::write_dat(
+        &world.join("level.dat"),
+        Tag::compound([(
+            "Data",
+            Tag::compound([
+                ("LevelName", Tag::String("W".into())),
+                ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+                ("WorldGenSettings", Tag::compound([("seed", Tag::Long(1))])),
+                (
+                    "DataPacks",
+                    Tag::compound([
+                        (
+                            "Enabled",
+                            Tag::List(
+                                enabled
+                                    .iter()
+                                    .map(|s| Tag::String((*s).into()))
+                                    .collect::<Vec<_>>(),
+                            ),
+                        ),
+                        ("Disabled", Tag::List(Vec::new())),
+                    ]),
+                ),
+            ]),
+        )]),
+    )
+    .unwrap();
+    let aaa = world.join("datapacks/aaa");
+    std::fs::create_dir_all(aaa.join("data/minecraft/dimension")).unwrap();
+    std::fs::write(
+        aaa.join("pack.mcmeta"),
+        format!(
+            r#"{{"pack":{{"pack_format":{},"description":"aaa"}}}}"#,
+            horizon_core::version::DATA_PACK_FORMAT.0
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        aaa.join("data/minecraft/dimension/shared.json"),
+        "{ not json",
+    )
+    .unwrap();
+    let bbb = world.join("datapacks/bbb");
+    std::fs::create_dir_all(&bbb).unwrap();
+    std::fs::write(
+        bbb.join("pack.mcmeta"),
+        format!(
+            r#"{{"pack":{{"pack_format":{},"description":"bbb"}},"filter":{{"block":[{{}}]}}}}"#,
+            horizon_core::version::DATA_PACK_FORMAT.0
+        ),
+    )
+    .unwrap();
+    (dir, world)
+}
+
+#[test]
+fn optimize_load_ignores_a_broken_stem_hidden_by_a_higher_packs_filter() {
+    let resources = tempfile::tempdir().unwrap();
+    // `bbb` above `aaa`: its filter hides `aaa`'s broken stem, and it has none of its own.
+    let (_dir, world) = optimize_filter_fixture(&["file/aaa", "file/bbb"]);
+    assert!(super::optimize_datapack_load(&world, resources.path()).is_ok());
+    // `aaa` above `bbb`: the filter hides only packs below it, so the broken stem loads and refuses.
+    let (_dir, world) = optimize_filter_fixture(&["file/bbb", "file/aaa"]);
     assert!(super::optimize_datapack_load(&world, resources.path()).is_err());
 }
