@@ -1,3 +1,3 @@
-mod stubs {
-    pub(super) trait FaceSpritePickers {}
+mod api {
+    pub trait FaceSpritePickers {}
 }
