@@ -28,10 +28,6 @@ pub(super) struct WorldOptions {
     port: EditBox,
     /// The free port suggested while the box is empty.
     hint: u16,
-    /// The wanted port (`WorldOptionsScreen.port`): the last port the box
-    /// validly parsed, or the published port, or the suggestion at open.
-    /// `updatePortControlsState` puts it back in the box on a LAN toggle.
-    desired_port: u16,
     /// The last value `parsed_port` checked and its answer, so the draw
     /// loop does not re-probe the port every frame (`tryParsePort` runs on
     /// an edit in vanilla).
@@ -157,14 +153,17 @@ impl WorldOptions {
     /// `WorldOptionsScreen.updatePortControlsState`: the port box takes an
     /// edit only with LAN on; it stays focusable either way, so its value can
     /// be read, selected and copied while LAN is off. On the toggle itself
-    /// the box is reset to the wanted port, discarding an edit that did not
-    /// parse (`portEdit.setValue(port)`).
+    /// (either way) the box is reset to the port the screen opened sharing
+    /// (`initialPort`), or to empty when it opened not sharing: an edit made
+    /// since then, valid or not, is discarded.
     fn update_port_controls(&mut self) {
         if self.port.editable != self.lan {
-            if let Some(port) = self.parsed_port() {
-                self.desired_port = port;
-            }
-            self.port.set_value(&self.desired_port.to_string());
+            let reset = if self.initial.port != 0 {
+                self.initial.port.to_string()
+            } else {
+                String::new()
+            };
+            self.port.set_value(&reset);
             self.port.editable = self.lan;
         }
         if self
@@ -865,7 +864,6 @@ impl Game<'_> {
             lan: state.port.is_some(),
             port,
             hint,
-            desired_port: state.port.unwrap_or(hint),
             port_check: None,
             guest_commands: state.guest_commands,
             force: state.force,
@@ -2055,7 +2053,6 @@ mod tests {
             lan: false,
             port: EditBox::new(0.0, 0.0, 150.0, 20.0),
             hint: 25565,
-            desired_port: 25565,
             port_check: None,
             guest_commands: false,
             force: true,
@@ -2481,8 +2478,8 @@ mod tests {
     /// `WorldOptionsScreen.updatePortControlsState`: with LAN off the port box
     /// is read-only but keeps the focus, so its value can be selected and
     /// copied; the caret moves, Backspace is consumed without a change.
-    /// Toggling LAN resets the box to the wanted port, so an edit that did
-    /// not parse is discarded instead of published to.
+    /// This screen opened not sharing, so toggling LAN (either way) resets
+    /// the box to empty — the hint shows again — discarding any edit.
     #[test]
     fn the_port_box_is_read_only_but_focusable_with_lan_off() {
         use winit::keyboard::KeyCode;
@@ -2497,13 +2494,44 @@ mod tests {
         assert_eq!(o.port.value, "80");
         assert!(o.port.key(KeyCode::ArrowLeft, false, false));
         assert_eq!(o.port.cursor, 1);
-        // LAN on: the box takes the edit again, reset to the wanted port.
+        // LAN on: the box takes edits again, reset to empty.
+        o.lan = true;
+        o.update_port_controls();
+        assert!(o.port.editable);
+        assert_eq!(o.port.value, "");
+        // A valid edit, then LAN off and on again: discarded both times.
+        o.port.set_value("30000");
+        o.lan = false;
+        o.update_port_controls();
+        assert!(!o.port.editable);
+        assert_eq!(o.port.value, "");
+        o.lan = true;
+        o.update_port_controls();
+        assert!(o.port.editable);
+        assert_eq!(o.port.value, "");
+    }
+
+    /// Opened sharing: toggling LAN (either way) resets the box to the
+    /// opening port (`initialPort`), discarding edits made since.
+    #[test]
+    fn toggling_lan_resets_the_port_box_to_the_opening_port() {
+        let mut o = options(false, false);
+        o.initial.port = 25565;
+        o.lan = true;
+        o.port.editable = true;
+        o.port.set_value("25565");
+        // A valid edit, then LAN off: back to the opening port.
+        o.port.set_value("30000");
+        o.lan = false;
+        o.update_port_controls();
+        assert!(!o.port.editable);
+        assert_eq!(o.port.value, "25565");
+        // An invalid edit, then LAN on: the opening port again.
+        o.port.set_value("80");
         o.lan = true;
         o.update_port_controls();
         assert!(o.port.editable);
         assert_eq!(o.port.value, "25565");
-        assert!(o.port.key(KeyCode::Backspace, false, false));
-        assert_eq!(o.port.value, "2556");
     }
 
     /// `WorldOptionsScreen.sendPublishMessage`: a client system message
