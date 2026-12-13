@@ -385,6 +385,36 @@ fn a_saved_vehicle_without_its_attach_discards_the_spawned_tree() {
     });
 }
 
+/// The other half of `loadAndSpawnParentVehicle`'s attach search: a tree
+/// that was already in the world (not spawned by this restore) cannot be
+/// discarded — its Attach may still load with its passengers, so the
+/// restore stays retryable and the tree is left untouched.
+#[test]
+#[ignore = "daily"]
+fn a_saved_vehicle_already_in_the_world_without_its_attach_is_retried_not_discarded() {
+    with_game(|g| {
+        assert!(g.run_command(r#"summon pig 4.5 200 4.5 {UUID:[I;161,26,3,710],NoAI:1b,NoGravity:1b,Passengers:[{id:"minecraft:armor_stand",UUID:[I;161,26,3,711],NoGravity:1b}]}"#));
+        let root = id(g, 710).unwrap();
+        let body = g.vehicle_tree_nbt(root).unwrap();
+        // Attach 709 is in neither the root (710) nor its passenger, and
+        // the tree stays in the world: this restore spawned nothing.
+        let saved_player = Tag::compound([(
+            "RootVehicle",
+            root_vehicle_tag([161, 26, 3, 709], body),
+        )]);
+        match g.restore_saved_vehicle([161, 26, 3, 709], Some(&saved_player)) {
+            crate::game::persist::SavedVehicle::Retry => {}
+            other => panic!("the pre-existing attachless tree is retried: {other:?}"),
+        }
+        for n in [710, 711] {
+            assert!(
+                id(g, n).is_some() && g.vehicle_by_uuid([161, 26, 3, n]).is_some(),
+                "passenger {n} of the pre-existing tree is left in the world"
+            );
+        }
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn cold_registry_nonmob_uuid_collision_refuses_the_entire_tree() {
