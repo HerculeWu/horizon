@@ -24,7 +24,8 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 
 /**
- * {@code Level.isRaining} ({@code canHaveWeather() && getRainLevel(1.0F) > 0.2F}):
+ * {@code Level.isRaining} ({@code canHaveWeather() && (double) getRainLevel(1.0F) > 0.2}):
+ * the widening to double means a rain level of exactly {@code 0.2F} already rains.
  * {@code PlayerList.sendLevelInfo} sends a joiner the initial rain packets
  * exactly when it holds, whatever the raining flag says during a fade.
  * A stand-in level carries each real dimension type (loaded from the vanilla

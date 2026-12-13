@@ -176,13 +176,15 @@ pub struct TickCtx<'a> {
 }
 
 /// `Level.isRaining` for a level named `dimension` whose world is `world`:
-/// `canHaveWeather() && getRainLevel(1.0) > 0.2`, where can-have-weather is
-/// sky light, no ceiling and not the End.
+/// `canHaveWeather() && (double) getRainLevel(1.0) > 0.2`, where
+/// can-have-weather is sky light, no ceiling and not the End. The widening
+/// matters at the threshold: `(double) 0.2f` is above the double `0.2`, so a
+/// rain level of exactly `0.2f` already rains (the `level_raining` harness).
 pub fn level_is_raining(dimension: &str, world: &World) -> bool {
     world.shape.sky_light
         && !world.shape.has_ceiling
         && dimension != "minecraft:the_end"
-        && world.weather.rain_level.1 > 0.2
+        && f64::from(world.weather.rain_level.1) > 0.2
 }
 
 /// What the gameplay code has to do for a guest.

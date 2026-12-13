@@ -6,7 +6,8 @@ Level.isRaining holds (canHaveWeather and getRainLevel(1.0) > 0.2), whatever
 the raining flag says during a fade; the flag and fade direction therefore do
 not enter this predicate, and their packet cases stay in the hub unit test
 (a_joiner_is_told_the_rain_by_the_level_not_the_flag). Rain levels are f32
-bits, including both sides of the strict 0.2 threshold.
+bits around vanilla's `(double) getRainLevel(1.0) > 0.2` threshold: exactly
+0.2f already rains, because 0.2f widened to double is above the double 0.2.
 """
 try:
     from . import lab, oracle_harness as harness
