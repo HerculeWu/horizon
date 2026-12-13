@@ -25,12 +25,15 @@ const RUN_HEAD: usize = 1 + 1 + viewed_levels::CHANNEL.len() + 1 + 5;
 
 /// The clocks a view's client was last told, as `sync_world` keeps them for a level's players:
 /// the Overworld clock's total and rate, and the total and rate of the clock the level follows
-/// when it is not the Overworld's.
+/// when it is not the Overworld's. `revision` is the hub's `/time` mutation revision last
+/// told to this view, so a mutation under the jump threshold republishes to the view once,
+/// whenever its level's pass next runs.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Clock {
     day: i64,
     rate: f32,
     level: Option<(i64, f32)>,
+    revision: u64,
 }
 
 impl Clock {
@@ -40,6 +43,7 @@ impl Clock {
             day: hub.overworld_day.unwrap_or(world.day_time),
             rate,
             level: (hub.level_clock.as_ref()).map(|&(_, rate, _)| (world.day_time, rate)),
+            revision: hub.clock_revision,
         }
     }
 
@@ -56,7 +60,10 @@ impl Clock {
             (None, None) => false,
             _ => true,
         };
-        jumped(self.day, now.day, now.rate) || self.rate != now.rate || level
+        self.revision != now.revision
+            || jumped(self.day, now.day, now.rate)
+            || self.rate != now.rate
+            || level
     }
 }
 
@@ -388,7 +395,7 @@ impl Hub {
         let sync_time = self.ticks.is_multiple_of(20);
         let clock = Clock::now(self, world, clock_rate);
         let clocks = (self.guests[i].viewed.view(&dimension))
-            .filter(|view| self.clock_dirty || view.clock.changed(&clock))
+            .filter(|view| view.clock.changed(&clock))
             .map(|_| self.time_packet(world, clock_rate).encode());
         self.guests.update(i, |g| {
             let Some(view) = g.viewed.views.get_mut(&dimension) else {
