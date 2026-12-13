@@ -275,7 +275,16 @@ impl Game<'_> {
             horizon_core::LevelKey::parse(level.dimension_id())
                 .unwrap_or(horizon_core::LevelKey::OVERWORLD),
         );
-        Some(super::creatures::local_difficulty_in(world, dimension, at).into())
+        Some(
+            super::creatures::local_difficulty_in(
+                world,
+                dimension,
+                at,
+                self.named_clock_time("minecraft:overworld"),
+                self.moon_brightness_at(world, dimension, at),
+            )
+            .into(),
+        )
     }
     /// Read a registered boolean game rule.
     pub(super) fn level_game_rule_bool(

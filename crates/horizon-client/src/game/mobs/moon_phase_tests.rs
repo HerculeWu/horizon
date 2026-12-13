@@ -88,3 +88,32 @@ fn the_nether_and_the_end_keep_a_full_moon_whatever_the_overworld_clock_says() {
         "the Nether and the End have no moon timeline:\n{wrong:#?}"
     );
 }
+
+/// `getCurrentDifficultyAt` builds its difficulty on the server-wide overworld
+/// clock (`getOverworldClockTime`), not the level's own clock: long overworld
+/// play raises the global scale in the End even though the End clock sits at
+/// its own small total.
+#[test]
+#[ignore = "daily"]
+fn local_difficulty_in_the_end_runs_on_the_overworld_clock() {
+    let mut resources = None;
+    let mut game = server_game(&mut resources);
+    game.build_registries();
+    game.world.health_rules.difficulty = Difficulty::Normal;
+    let at = [8.5, 100.0, 8.5];
+    game.world.day_time = 400_000;
+    game.enter_level(Dim::End).unwrap();
+    assert_eq!(game.command_clock_time("minecraft:overworld"), 400_000);
+    // The End's own clock is near zero, and its moon is full (no moon
+    // timeline there), so only the overworld total can move the scale.
+    game.world.day_time = 100;
+    game.world.chunks.insert(
+        (0, 0),
+        std::sync::Arc::new(horizon_client::chunk::Chunk::empty(0, 0)),
+    );
+    assert_eq!(
+        game.local_difficulty(at).effective,
+        effective(400_000, 1.0),
+        "the global scale follows the overworld clock into the End"
+    );
+}
