@@ -576,10 +576,15 @@ pub fn optimize_datapack_load(world: &Path, resources: &Path) -> std::result::Re
         .unwrap_or_default();
     let saved = data_pack_selection(world);
     let enabled = crate::datapack::enabled_ids(saved.as_ref(), &packs, &enabled_features);
-    // The topmost enabled pack's file per stem id, as the registry load sees it.
+    // The topmost enabled pack's file per stem id, as the registry load sees it: packs in
+    // selection order (`enabled_ids`, lowest priority first, as `datapack_dimensions`
+    // walks them), so a later-selected pack's stem stands in for an earlier one's.
     let mut stems: std::collections::BTreeMap<String, (&crate::datapack::DataPack, String)> =
         std::collections::BTreeMap::new();
-    for pack in packs.iter().filter(|p| enabled.contains(&p.id)) {
+    for pack in enabled
+        .iter()
+        .filter_map(|id| packs.iter().find(|p| &p.id == id))
+    {
         for file in pack.list_kinds(&["dimension"]) {
             let Some(rest) = file.strip_prefix("data/") else {
                 continue;

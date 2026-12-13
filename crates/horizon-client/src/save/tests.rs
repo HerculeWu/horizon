@@ -5487,3 +5487,67 @@ fn optimize_load_accepts_a_sound_enabled_dimension_stem() {
     let resources = tempfile::tempdir().unwrap();
     assert!(super::optimize_datapack_load(&world, resources.path()).is_ok());
 }
+
+/// A world whose packs `aaa` (a sound `minecraft:shared` stem) and `bbb` (the
+/// same stem, broken) are selected in the given order.
+fn optimize_two_pack_fixture(enabled: &[&str]) -> (tempfile::TempDir, std::path::PathBuf) {
+    use horizon_core::nbt::Tag;
+    let dir = tempfile::tempdir().unwrap();
+    let world = dir.path().join("world");
+    super::write_dat(
+        &world.join("level.dat"),
+        Tag::compound([(
+            "Data",
+            Tag::compound([
+                ("LevelName", Tag::String("W".into())),
+                ("version", Tag::Int(19133)),
+                ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+                ("WorldGenSettings", Tag::compound([("seed", Tag::Long(1))])),
+                (
+                    "DataPacks",
+                    Tag::compound([
+                        (
+                            "Enabled",
+                            Tag::List(
+                                enabled
+                                    .iter()
+                                    .map(|s| Tag::String((*s).into()))
+                                    .collect::<Vec<_>>(),
+                            ),
+                        ),
+                        ("Disabled", Tag::List(Vec::new())),
+                    ]),
+                ),
+            ]),
+        )]),
+    )
+    .unwrap();
+    for (name, stem) in [
+        ("aaa", r#"{"generator":{"type":"minecraft:debug"}}"#),
+        ("bbb", "{ not json"),
+    ] {
+        let pack = world.join(format!("datapacks/{name}"));
+        std::fs::create_dir_all(pack.join("data/minecraft/dimension")).unwrap();
+        std::fs::write(
+            pack.join("pack.mcmeta"),
+            format!(
+                r#"{{"pack":{{"pack_format":{},"description":"{name}"}}}}"#,
+                horizon_core::version::DATA_PACK_FORMAT.0
+            ),
+        )
+        .unwrap();
+        std::fs::write(pack.join("data/minecraft/dimension/shared.json"), stem).unwrap();
+    }
+    (dir, world)
+}
+
+#[test]
+fn optimize_load_takes_the_later_selected_packs_stem_as_topmost() {
+    let resources = tempfile::tempdir().unwrap();
+    // `bbb` selected below `aaa`: `aaa`'s sound stem is topmost, the broken one below it never loads.
+    let (_dir, world) = optimize_two_pack_fixture(&["file/bbb", "file/aaa"]);
+    assert!(super::optimize_datapack_load(&world, resources.path()).is_ok());
+    // `aaa` selected below `bbb`: `bbb`'s broken stem is topmost and refuses.
+    let (_dir, world) = optimize_two_pack_fixture(&["file/aaa", "file/bbb"]);
+    assert!(super::optimize_datapack_load(&world, resources.path()).is_err());
+}
