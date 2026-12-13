@@ -860,9 +860,7 @@ impl Mob {
         self.on_ground = self.vertical_collision_below;
         // Entity.setOnGroundWithMovement's checkSupportingBlock, before
         // checkFallDamage reads the landing block (getOnPosLegacy).
-        let (supporting, on_ground_no_blocks) = self.supporting_block(w, Some(moved));
-        self.supporting = supporting;
-        self.on_ground_no_blocks = on_ground_no_blocks;
+        self.check_supporting_block(w, Some(moved));
         // Strider.checkFallDamage: lava breaks any fall, and the fluid state
         // waits for the next baseTick; Bat and Bee.checkFallDamage do nothing.
         if self.kind.flags.lava_walker && self.fluids.in_lava {
@@ -1008,9 +1006,7 @@ impl Mob {
         events: &mut Vec<MobEvent>,
     ) {
         self.on_ground = on_ground;
-        let (supporting, on_ground_no_blocks) = self.supporting_block(w, Some(delta));
-        self.supporting = supporting;
-        self.on_ground_no_blocks = on_ground_no_blocks;
+        self.check_supporting_block(w, Some(delta));
         self.species_check_fall_damage(w, level, delta, events);
     }
     /// `Entity.move(PLAYER, delta)` in `handleMoveVehicle` for a mount its
@@ -1036,9 +1032,7 @@ impl Mob {
         if delta.y.abs() > 0.0 {
             // verticalCollisionBelow, then checkSupportingBlock.
             self.on_ground = delta.y != movement.y && delta.y < 0.0;
-            let (supporting, on_ground_no_blocks) = self.supporting_block(w, Some(movement));
-            self.supporting = supporting;
-            self.on_ground_no_blocks = on_ground_no_blocks;
+            self.check_supporting_block(w, Some(movement));
         }
         self.movement_emission(w, movement, events);
         self.position = before;
@@ -1323,7 +1317,7 @@ impl Mob {
     }
     /// `Entity.checkSupportingBlock`'s foot test area and reference point
     /// (`mainSupportingBlockPos`'s search), while on the ground.
-    fn supporting_query(&self) -> Option<(Aabb, Vec3)> {
+    pub fn supporting_query(&self) -> Option<(Aabb, Vec3)> {
         if !self.on_ground {
             return None;
         }
@@ -1335,33 +1329,27 @@ impl Mob {
         );
         Some((area, self.position))
     }
-    /// `Entity.checkSupportingBlock(onGround, movement)`: the supporting
-    /// block and `onGroundNoBlocks` it leaves behind, mirroring
-    /// `GroundState::check_support`. On the ground, the block under the
-    /// feet (`mainSupportingBlockPos`) is stored when found or when
-    /// `onGroundNoBlocks` already held; otherwise a `movement` looks again
-    /// where the mob came from, and no movement (`setOnGround`'s null
-    /// argument) keeps the previous supporting block. Off the ground both
-    /// clear.
-    pub fn supporting_block(
-        &self,
-        w: &MobWorld,
-        movement: Option<Vec3>,
-    ) -> (Option<[i32; 3]>, bool) {
+    /// `Entity.checkSupportingBlock`: on the ground, the block under the
+    /// feet (`mainSupportingBlockPos`) becomes the found one when one is
+    /// found or `onGroundNoBlocks` was already set, else it is looked for
+    /// again where the mob came from (the movement retry, skipped for
+    /// `setOnGround`'s null argument, which keeps the old block on a miss).
+    /// Off the ground both fields clear.
+    fn check_supporting_block(&mut self, w: &MobWorld, movement: Option<Vec3>) {
         let Some((area, from)) = self.supporting_query() else {
-            return (None, false);
+            self.on_ground_no_blocks = false;
+            self.supporting = None;
+            return;
         };
         let mut found = w.supporting_block(area, from);
-        let supporting = if found.is_some() || self.on_ground_no_blocks {
-            found
+        if found.is_some() || self.on_ground_no_blocks {
+            self.supporting = found;
         } else if let Some(movement) = movement {
             let back = Vec3::new(-movement.x, 0.0, -movement.z);
             found = w.supporting_block(area.move_by(back), from);
-            found
-        } else {
-            self.supporting
-        };
-        (supporting, found.is_none())
+            self.supporting = found;
+        }
+        self.on_ground_no_blocks = found.is_none();
     }
     /// `Entity.getBlockStateOnLegacy`'s position: 0.2 below the feet, or the
     /// supporting block.

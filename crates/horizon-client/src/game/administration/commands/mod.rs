@@ -1549,27 +1549,29 @@ impl Game<'_> {
                 e.set_on_ground(true);
             });
             // `Entity.setOnGround` runs `checkSupportingBlock(onGround, null)`
-            // before it returns, so a mob's supporting block is the one under
-            // its new feet this tick (a piston's carry reads it), not the one
-            // under where it stood before the teleport — except a miss casts
-            // no second look and, while `onGroundNoBlocks` did not already
-            // hold, keeps that earlier block. The trait write above carries
-            // no world, so the refresh is done here, its only caller.
-            if let Target::Mob(id) = t {
-                let computed = g
+            // before it returns, so a mob's supporting block is settled at its
+            // new feet this tick (a piston's carry reads it), not left as the
+            // one under where it stood before the teleport — with vanilla's
+            // retain rule for the null movement: a miss stores the empty
+            // result only when `onGroundNoBlocks` was already set, and keeps
+            // the previous block (setting the flag) on a first miss. The trait
+            // write above carries no world, so the refresh is done here, its
+            // only caller.
+            if let Target::Mob(id) = t
+                && let Some((area, from)) = g
                     .mobs
                     .iter()
                     .find(|m| m.id == id)
-                    .filter(|m| m.on_ground)
-                    .map(|m| {
-                        let w = g.mob_world_base_without_teams(&[]);
-                        m.supporting_block(&w, None)
-                    });
-                if let Some((supporting, on_ground_no_blocks)) = computed
-                    && let Some(m) = g.mobs.iter_mut().find(|m| m.id == id)
-                {
-                    m.supporting = supporting;
-                    m.on_ground_no_blocks = on_ground_no_blocks;
+                    .and_then(|m| m.supporting_query())
+            {
+                let found = g
+                    .mob_world_base_without_teams(&[])
+                    .supporting_block(area, from);
+                if let Some(m) = g.mobs.iter_mut().find(|m| m.id == id) {
+                    if found.is_some() || m.on_ground_no_blocks {
+                        m.supporting = found;
+                    }
+                    m.on_ground_no_blocks = found.is_none();
                 }
             }
         });
