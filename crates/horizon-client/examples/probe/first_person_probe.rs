@@ -336,7 +336,7 @@ fn run(case: &Value, out: &mut impl Write) -> Result<()> {
         }
         // LocalPlayer.applyInput eases the sway only while the player
         // controls the camera; a step may script a server-held camera.
-        if step.get("controlled").map_or(true, |v| v.as_bool().unwrap()) {
+        if step["controlled"].as_bool().unwrap_or(true) {
             sway.tick(rot[0], rot[1]);
         }
         let main = probe.stack(Hand::Main).clone();
@@ -344,7 +344,7 @@ fn run(case: &Value, out: &mut impl Write) -> Result<()> {
         // FirstPersonHandsAndItems.tick: shouldInstantlyReplaceVisibleItem
         // (ItemStack.matchesIgnoringComponents, or a held stack whose model
         // plays no swap animation, which a step may script), then the heights.
-        let play_swap = step.get("swap").map_or(true, |v| v.as_bool().unwrap());
+        let play_swap = step["swap"].as_bool().unwrap_or(true);
         let mut changed = [false; 2];
         for h in 0..2 {
             let (a, b) = (visible[h], probe.hands[h]);
