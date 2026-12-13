@@ -309,7 +309,9 @@ impl RunnerOptions {
     }
 
     /// `/test verify`: `batcher(fromGameTestInfo(100))`, the grid for
-    /// existing tests too, `haltOnError`, `clearBetweenBatches`.
+    /// existing tests too, `haltOnError`, `clearBetweenBatches`. The caller
+    /// binds `summary_source` to the command source (see
+    /// `track_and_start_verify`).
     pub(super) fn verify(grid: Grid) -> Self {
         Self {
             halt_on_error: true,
@@ -589,9 +591,12 @@ impl GameTests {
 }
 
 impl Game<'_> {
-    /// `TestCommand.trackAndStartRunner`: command summaries retain their
-    /// original source. Test-block actions and verify keep their existing path.
-    pub(super) fn track_and_start_command_runner(&mut self, infos: Vec<Info>, grid: Grid) {
+    /// The source `trackAndStartRunner` binds its batch and summary
+    /// displayers to: the command's own source (the issuer, not an `execute
+    /// as` actor), with the player or guest who issued it as the recipient.
+    /// A block or cart source is no command-response recipient, so it
+    /// keeps the console path.
+    fn command_summary_source(&self) -> Option<SummarySource> {
         let mut source = self.command_source.unwrap_or_else(|| self.player_source());
         let recipient = if self.console_broadcast.is_some() {
             None
@@ -605,12 +610,24 @@ impl Game<'_> {
         {
             source.entity = Some(Target::Guest(conn));
         }
+        (source.block.is_none() && source.cart.is_none())
+            .then_some(SummarySource { source, recipient })
+    }
+
+    /// `TestCommand.trackAndStartRunner`: command summaries retain their
+    /// original source. Test-block actions keep their existing path.
+    pub(super) fn track_and_start_command_runner(&mut self, infos: Vec<Info>, grid: Grid) {
         let mut options = RunnerOptions::new(false, Some(grid), true);
-        // Block/cart output destinations retain the previous path; they are
-        // not player/console command-response recipients in this slice.
-        options.summary_source = (source.block.is_none() && source.cart.is_none())
-            .then_some(SummarySource { source, recipient });
+        options.summary_source = self.command_summary_source();
         self.track_and_start_batches(batch_infos(infos, 50), options);
+    }
+
+    /// `TestCommand.verify`'s `trackAndStartRunner`: as a command runner's,
+    /// its summary displayers go to the command source.
+    pub(super) fn track_and_start_verify(&mut self, batches: Vec<Batch>, grid: Grid) {
+        let mut options = RunnerOptions::verify(grid);
+        options.summary_source = self.command_summary_source();
+        self.track_and_start_batches(batches, options);
     }
     // ---- GameTestRunner / GameTestTicker ----
 
@@ -734,6 +751,9 @@ impl Game<'_> {
         };
         let mut infos = std::mem::take(&mut batch.infos);
         let (environment, batch_number) = (batch.environment.clone(), batch.index);
+        // The batch's level: its tests' dimension (one batch, one
+        // dimension), for the environment's `withLevel` functions.
+        let batch_dim = infos.first().map(|i| i.dim).unwrap_or(self.dim);
         // createStructuresForBatch: `StructureSpawner.IN_PLACE`.
         let mut spawned = Vec::new();
         for mut info in infos.drain(..) {
@@ -749,7 +769,7 @@ impl Game<'_> {
         self.end_test_environment();
         match self.test_environment(&environment) {
             Some(definition) => {
-                let activation = self.activate_test_environment(definition);
+                let activation = self.activate_test_environment(definition, batch_dim);
                 self.game_tests.environment = Some(activation);
             }
             None => log::error!("Missing test environment {environment}"),
