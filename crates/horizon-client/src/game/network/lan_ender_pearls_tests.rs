@@ -15,8 +15,10 @@ use std::sync::{Arc, atomic::AtomicI32, mpsc};
 const OWNER: [i32; 4] = [0, 0, 0, 1];
 
 /// A server with one placed guest, connection 1 and UUID 1, in the Overworld.
-fn server_with_guest() -> Game<'static> {
-    let mut game = crate::game::native_machines::tests::server_game();
+fn server_with_guest<'a>(
+    resources: &'a mut Option<std::sync::Arc<crate::game::Resources>>,
+) -> Game<'a> {
+    let mut game = crate::game::native_machines::tests::server_game(resources);
     game.lan_host(
         LanSettings {
             port: 0,
@@ -97,7 +99,8 @@ fn pearls_of(game: &Game<'_>, owner: [i32; 4]) -> Vec<[f64; 3]> {
 #[test]
 #[ignore = "daily"]
 fn a_leaving_guests_pearl_goes_into_their_file() {
-    let mut game = server_with_guest();
+    let mut resources = None;
+    let mut game = server_with_guest(&mut resources);
     game.load_throwable(pearl(1, OWNER, [4.5, 101.0, 4.5]), Some([7, 7, 7, 1]), None);
     game.load_throwable(
         pearl(2, [9; 4], [6.5, 101.0, 6.5]),
@@ -139,7 +142,8 @@ fn a_leaving_guests_pearl_goes_into_their_file() {
 #[test]
 #[ignore = "daily"]
 fn a_joining_guests_pearls_come_back_with_a_ticket() {
-    let mut game = server_with_guest();
+    let mut resources = None;
+    let mut game = server_with_guest(&mut resources);
     let near = pearl(1, OWNER, [4.5, 101.0, 4.5]);
     let far = pearl(2, OWNER, [1000.5, 101.0, 2000.5]);
     let mut file = Tag::Compound(Default::default());
@@ -204,7 +208,8 @@ fn a_joining_guests_pearls_come_back_with_a_ticket() {
 #[test]
 #[ignore = "daily"]
 fn a_saved_pearl_with_no_owner_link_comes_back_as_its_file_owners() {
-    let mut game = server_with_guest();
+    let mut resources = None;
+    let mut game = server_with_guest(&mut resources);
     let mut ownerless = pearl(3, OWNER, [4.5, 101.0, 4.5]);
     if let Tag::Compound(map) = &mut ownerless {
         map.remove(&"Owner".into());
@@ -241,7 +246,8 @@ fn a_saved_pearl_with_no_owner_link_comes_back_as_its_file_owners() {
 #[test]
 #[ignore = "daily"]
 fn a_pearl_loaded_before_its_thrower_joined_takes_them_where_it_lands() {
-    let mut game = server_with_guest();
+    let mut resources = None;
+    let mut game = server_with_guest(&mut resources);
     game.world
         .chunks
         .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
@@ -277,8 +283,11 @@ fn a_pearl_loaded_before_its_thrower_joined_takes_them_where_it_lands() {
 }
 
 /// A server whose world folder holds the file of the guest, as their last logout wrote it, with no pearls.
-fn server_with_file(dir: &tempfile::TempDir) -> Game<'static> {
-    let mut game = server_with_guest();
+fn server_with_file<'a>(
+    dir: &tempfile::TempDir,
+    resources: &'a mut Option<std::sync::Arc<crate::game::Resources>>,
+) -> Game<'a> {
+    let mut game = server_with_guest(resources);
     game.world_root = dir.path().to_path_buf();
     playerdata::directory(dir.path());
     horizon_client::save::write_dat(
@@ -305,7 +314,8 @@ fn pearls_in_file(game: &Game<'_>) -> usize {
 #[ignore = "daily"]
 fn a_far_games_pearl_stays_in_the_world_when_its_thrower_rejoined_first() {
     let dir = tempfile::tempdir().unwrap();
-    let mut game = server_with_file(&dir);
+    let mut resources = None;
+    let mut game = server_with_file(&dir, &mut resources);
     game.load_throwable(pearl(1, OWNER, [4.5, 101.0, 4.5]), Some([7, 7, 7, 1]), None);
 
     // They left (the other games are asked) and joined again before this game ran its task.
@@ -327,7 +337,8 @@ fn a_far_games_pearl_stays_in_the_world_when_its_thrower_rejoined_first() {
 #[ignore = "daily"]
 fn a_pearl_filed_after_their_login_read_the_file_comes_back_at_their_join() {
     let dir = tempfile::tempdir().unwrap();
-    let mut game = server_with_file(&dir);
+    let mut resources = None;
+    let mut game = server_with_file(&dir, &mut resources);
     game.load_throwable(pearl(1, OWNER, [4.5, 101.0, 4.5]), Some([7, 7, 7, 1]), None);
 
     // They left, this game ran its task, and then they joined again with the file as it was before the task.
