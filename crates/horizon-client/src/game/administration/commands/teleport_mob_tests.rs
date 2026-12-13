@@ -111,4 +111,20 @@ fn tp_landing_refreshes_the_mobs_supporting_block() {
         Some([10, 69, 10]),
         "support under the new feet"
     );
+    assert!(!mob.on_ground_no_blocks);
+    // A miss at the destination with no movement casts no second look and
+    // keeps the previous supporting block while setting `onGroundNoBlocks`.
+    assert!(game.run_command("tp @e[type=minecraft:zombie] 12 80 12"));
+    let mob = &game.mobs[0];
+    assert_eq!(
+        mob.supporting,
+        Some([10, 69, 10]),
+        "the miss keeps the earlier support"
+    );
+    assert!(mob.on_ground_no_blocks);
+    // Once `onGroundNoBlocks` held, the next miss stores the miss instead.
+    assert!(game.run_command("tp @e[type=minecraft:zombie] 13 80 13"));
+    let mob = &game.mobs[0];
+    assert_eq!(mob.supporting, None, "the second miss clears the support");
+    assert!(mob.on_ground_no_blocks);
 }
