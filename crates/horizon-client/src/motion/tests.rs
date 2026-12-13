@@ -317,10 +317,12 @@ fn attribute_bases_survive_a_save_and_reload() {
     assert_eq!(back.health.health(), 40.0);
 }
 
-/// `LivingEntity.readAdditionalSaveData`: the saved
+/// `ServerPlayer.readAdditionalSaveData`: the saved
 /// `spawn_extra_particles_on_fall` comes back on the live body at login, so
 /// an explosion launch saved mid-flight still throws its extra particles;
 /// absent, it reads false, and a later respawn does not restore it again.
+/// `getBooleanOr` tests the byte value: an int 256 reads false, 257 true,
+/// both through `read_player` and through the raw-tag fallback on the body.
 #[test]
 #[ignore = "daily"]
 fn saved_spawn_extra_particles_on_fall_restores_the_live_flag() {
@@ -329,30 +331,43 @@ fn saved_spawn_extra_particles_on_fall_restores_the_live_flag() {
         return;
     };
     let resources = &v.motion;
-    for (saved, expected) in [(Some(1), true), (Some(0), false), (None, false)] {
+    use horizon_core::nbt::Tag;
+    let cases: [(Option<Tag>, bool, &str); 5] = [
+        (Some(Tag::Byte(1)), true, "byte 1"),
+        (Some(Tag::Byte(0)), false, "byte 0"),
+        (Some(Tag::Int(256)), false, "int 256"),
+        (Some(Tag::Int(257)), true, "int 257"),
+        (None, false, "absent"),
+    ];
+    for (saved, expected, label) in &cases {
         let mut entries = Vec::new();
         if let Some(b) = saved {
-            entries.push((
-                "spawn_extra_particles_on_fall",
-                horizon_core::nbt::Tag::Byte(b),
-            ));
+            entries.push(("spawn_extra_particles_on_fall", b.clone()));
         }
-        let tag = horizon_core::nbt::Tag::compound(entries);
+        let tag = Tag::compound(entries);
         let mut level = crate::save::Level::default();
         level.read_player(&tag);
-        level.player_extra = Some(tag);
+        level.player_extra = Some(tag.clone());
         let mut body = PlayerMotion::new(resources, Vec3::ZERO).unwrap();
         let mut pending = true;
         body.load_saved_state_once(&mut pending, &level).unwrap();
-        assert_eq!(
-            body.spawn_extra_particles_on_fall, expected,
-            "saved={saved:?}"
-        );
+        assert_eq!(body.spawn_extra_particles_on_fall, *expected, "saved={label}");
         body.spawn_extra_particles_on_fall = !expected;
         body.load_saved_state_once(&mut pending, &level).unwrap();
         assert_eq!(
             body.spawn_extra_particles_on_fall, !expected,
-            "saved={saved:?}: login only"
+            "saved={label}: login only"
+        );
+        // The raw-tag fallback (`player_fall_particles` never spoken): the
+        // same byte-value read straight from the saved compound.
+        let mut raw = crate::save::Level::default();
+        raw.player_extra = Some(tag.clone());
+        let mut body = PlayerMotion::new(resources, Vec3::ZERO).unwrap();
+        let mut pending = true;
+        body.load_saved_state_once(&mut pending, &raw).unwrap();
+        assert_eq!(
+            body.spawn_extra_particles_on_fall, *expected,
+            "saved={label}: raw fallback"
         );
     }
 }

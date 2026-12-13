@@ -1080,7 +1080,7 @@ fn a_saved_flag_and_window_come_back() {
     assert_eq!(back.loaded_body, g.loaded_body);
 }
 
-/// `LivingEntity`'s `spawn_extra_particles_on_fall` rides the guest's body
+/// `ServerPlayer`'s `spawn_extra_particles_on_fall` rides the guest's body
 /// as the host's does: saved with it, read back for the next body.
 #[test]
 fn a_saved_fall_particles_flag_comes_back_for_the_next_body() {

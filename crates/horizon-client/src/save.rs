@@ -4777,7 +4777,7 @@ pub struct Level {
     /// wind charge's impact point). None before a live body supplies it; retained raw
     /// data stays intact until then.
     pub player_impulse: Option<horizon_world::living_fall::ImpulseContext>,
-    /// `LivingEntity`'s `spawn_extra_particles_on_fall`, as read from the file
+    /// `ServerPlayer`'s `spawn_extra_particles_on_fall`, as read from the file
     /// and as the live body supplies it on save (`sync_level`); `None` only
     /// before either has spoken, when the raw compound is kept verbatim.
     pub player_fall_particles: Option<bool>,
@@ -5100,9 +5100,10 @@ impl Level {
             _ => None,
         };
         self.seen_credits = n("seenCredits").unwrap_or(0) != 0;
-        // LivingEntity.readAdditionalSaveData:
-        // `getBooleanOr("spawn_extra_particles_on_fall", false)`.
-        self.player_fall_particles = Some(n("spawn_extra_particles_on_fall").unwrap_or(0) != 0);
+        // ServerPlayer.readAdditionalSaveData:
+        // `getBooleanOr("spawn_extra_particles_on_fall", false)` (byte value).
+        self.player_fall_particles =
+            Some(crate::entity_nbt::flag(p, "spawn_extra_particles_on_fall"));
         self.post_effects = match p.get("post_effects") {
             Some(Tag::List(list)) => list
                 .iter()

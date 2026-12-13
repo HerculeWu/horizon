@@ -392,12 +392,10 @@ pub fn apply(guest: &mut Guest, level: &Level, prototypes: &crate::item_data::It
             .is_some_and(|v| v != 0),
         invulnerable_time: short("invulnerable_time", 0),
         impulse: crate::save::saved_impulse(extra),
-        // LivingEntity.readAdditionalSaveData:
-        // `getBooleanOr("spawn_extra_particles_on_fall", false)`.
+        // ServerPlayer.readAdditionalSaveData:
+        // `getBooleanOr("spawn_extra_particles_on_fall", false)` (byte value).
         spawn_extra_particles_on_fall: level.player_fall_particles.unwrap_or_else(|| {
-            extra
-                .and_then(|t| crate::save::number(t.get("spawn_extra_particles_on_fall")))
-                .is_some_and(|v| v != 0)
+            extra.is_some_and(|t| crate::entity_nbt::flag(t, "spawn_extra_particles_on_fall"))
         }),
     });
     guest.saved_vehicle = level.root_vehicle;

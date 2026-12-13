@@ -679,15 +679,14 @@ impl PlayerMotion {
                 .and_then(|t| crate::save::number(t.get("invulnerable_time")))
                 .unwrap_or(0) as i32;
             self.fall_distance = level.fall_distance;
-            // LivingEntity.readAdditionalSaveData:
-            // `getBooleanOr("spawn_extra_particles_on_fall", false)`, so a
-            // launch saved mid-flight still throws its extra fall particles.
+            // ServerPlayer.readAdditionalSaveData:
+            // `getBooleanOr("spawn_extra_particles_on_fall", false)` (byte
+            // value), so a launch saved mid-flight still throws its extra
+            // fall particles.
             self.spawn_extra_particles_on_fall = level
                 .player_fall_particles
                 .or_else(|| {
-                    extra
-                        .and_then(|t| crate::save::number(t.get("spawn_extra_particles_on_fall")))
-                        .map(|v| v != 0)
+                    extra.map(|t| crate::entity_nbt::flag(t, "spawn_extra_particles_on_fall"))
                 })
                 .unwrap_or(false);
             // LivingEntity.readAdditionalSaveData: the impulse context, so a launch

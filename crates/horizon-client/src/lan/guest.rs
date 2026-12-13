@@ -78,7 +78,7 @@ pub struct SavedBody {
     /// (LivingEntity): a wind charge's launch goes on measuring its fall from the
     /// impact point after a rejoin.
     pub impulse: horizon_world::living_fall::ImpulseContext,
-    /// `spawn_extra_particles_on_fall` (LivingEntity): the explosion-impact
+    /// `spawn_extra_particles_on_fall` (ServerPlayer): the explosion-impact
     /// launch still throws its extra particles on the landing after a rejoin.
     pub spawn_extra_particles_on_fall: bool,
 }
