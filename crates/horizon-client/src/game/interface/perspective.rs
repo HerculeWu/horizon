@@ -796,11 +796,17 @@ impl Game<'_> {
         Some(RiddenBody::Living(m.body_yaw))
     }
     /// `Entity.setOldRot` after a server sets the player's rotation
-    /// (`handleRotatePlayer`): the model's head snaps to it instead of easing
-    /// in over the next tick.
-    pub(super) fn snap_player_model_pitch(&mut self) {
-        let pitch = self.pitch;
+    /// (`handleRotatePlayer`): the model's yaw and head snap to it instead of
+    /// easing in over the next tick (`absSnapRotationTo` snaps both old
+    /// rotations). The body's own yaw is not the player's `yRot` and still
+    /// eases in `tick_player_model`.
+    pub(super) fn snap_player_model_rotation(&mut self) {
+        let (yaw, pitch) = (self.yaw, self.pitch);
         if let Some(m) = self.player_model.as_mut() {
+            m.previous_yaw = yaw;
+            m.yaw = yaw;
+            m.previous_head_yaw = yaw;
+            m.head_yaw = yaw;
             m.previous_head_pitch = pitch;
             m.head_pitch = pitch;
         }

@@ -1548,6 +1548,25 @@ impl Game<'_> {
                 e.velocity_mut().y = 0.0;
                 e.set_on_ground(true);
             });
+            // `Entity.setOnGround` runs `checkSupportingBlock(onGround, null)`
+            // before it returns, so a mob's supporting block is the one under
+            // its new feet this tick (a piston's carry reads it), not the one
+            // under where it stood before the teleport. The trait write above
+            // carries no world, so the refresh is done here, its only caller.
+            if let Target::Mob(id) = t
+                && let Some((area, from)) = g
+                    .mobs
+                    .iter()
+                    .find(|m| m.id == id)
+                    .and_then(|m| m.supporting_query())
+            {
+                let found = g
+                    .mob_world_base_without_teams(&[])
+                    .supporting_block(area, from);
+                if let Some(m) = g.mobs.iter_mut().find(|m| m.id == id) {
+                    m.supporting = found;
+                }
+            }
         });
     }
     /// Writes `rotation` to the saved compound of an entity whose model has no slot for it (a cloud, a
