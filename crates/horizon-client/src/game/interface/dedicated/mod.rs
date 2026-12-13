@@ -546,48 +546,53 @@ pub(super) fn cached_user_by_name(name: &str) -> Option<NameAndId> {
 }
 
 /// `OldUsersConverter.convertMobOwnerIfNecessary` for a legacy owner name
-/// (`EntityReference.readWithOldOwnerConversion`): the user cache's player of
-/// this name on a dedicated server, else — on an online-mode server that is
-/// not singleplayer — the profile the services know (asked for the name in
-/// lower case, and cached on success as vanilla's callback caches it), else
-/// nobody; on an offline server, the offline player of the name as written.
-/// Installed at startup (`install_legacy_owner_resolver`); single player
-/// resolves no name through here and takes its session's known players
-/// first, then the offline player, as vanilla's cache-then-singleplayer
-/// branches. The caller has already taken a UUID spelling, as vanilla's
-/// codec read takes it first.
+/// (`EntityReference.readWithOldOwnerConversion`): the dedicated server's
+/// name-to-id cache (`CachedUserNameToIdResolver.get`), which lower-cases
+/// the name first, then asks its lookup for a valid name — the profile
+/// service on an online-mode server, the offline player on an offline-mode
+/// one — and caches the answer. A name nobody knows, or an invalid one, on
+/// an online-mode server is nobody. Installed at startup
+/// (`install_legacy_owner_resolver`); single player resolves no name
+/// through here and takes its session's known players first, then the
+/// offline player, as vanilla's cache-then-singleplayer branches. The
+/// caller has already taken a UUID spelling, as vanilla's codec read takes
+/// it first.
 pub(crate) fn legacy_mob_owner_uuid(name: &str) -> Option<u128> {
-    let offline = horizon_protocol::crypto::offline_uuid(name);
     let mut guard = USER_CACHE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Some(cache) = guard.as_mut() else {
-        return Some(offline);
-    };
-    if let Some(user) = cache.find_by_name(name) {
-        return Some(user.id);
+    match guard.as_mut() {
+        Some(cache) => legacy_mob_owner_uuid_in(cache, name),
+        // No cache is installed before the dedicated server starts it: the
+        // offline player of the lower-cased name, as the resolver's
+        // unknown-profile answer.
+        None => Some(horizon_protocol::crypto::offline_uuid(
+            &name.to_lowercase(),
+        )),
     }
-    if cache.resolve_offline_users {
-        return Some(offline);
-    }
-    drop(guard);
-    // `lookupPlayers`: the bulk lookup, asked again when the services give no
-    // answer. A name they do not know, or an invalid player name, is nobody.
-    let found = profiles::look_up_by_name_patiently(
-        &profiles::discovery_url(),
-        &name.to_ascii_lowercase(),
-        profiles::LOOKUP_RETRY_DELAY,
-    )
-    .ok()??;
-    let id = found.id;
-    if let Some(cache) = USER_CACHE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_mut()
-    {
-        cache.add(found);
-    }
-    Some(id)
+}
+
+/// `CachedUserNameToIdResolver.get` over `cache`: `UserCache::get_by_name`.
+fn legacy_mob_owner_uuid_in(cache: &mut UserCache, name: &str) -> Option<u128> {
+    let offline_users = cache.resolve_offline_users;
+    cache
+        .get_by_name(name, |lower| {
+            // `lookupGameProfile`: no services are asked on an offline-mode
+            // server (the offline player there is `get_by_name`'s fallback);
+            // on an online-mode server, `lookupPlayers`, asked again when
+            // the services give no answer.
+            if offline_users {
+                None
+            } else {
+                profiles::look_up_by_name_patiently(
+                    &profiles::discovery_url(),
+                    lower,
+                    profiles::LOOKUP_RETRY_DELAY,
+                )
+                .ok()?
+            }
+        })
+        .map(|user| user.id)
 }
 
 /// `server.toml`'s `[anticheat]`, beside server.properties when horizon-server runs the game; the
@@ -3527,6 +3532,32 @@ fn streaming_radius(dedicated: bool, has_guest: bool, render_distance: i32) -> i
 
 #[cfg(test)]
 mod tests {
+    /// A cache-miss legacy owner name on an offline-mode dedicated server
+    /// converts to the offline player of the lower-cased name (vanilla's
+    /// `CachedUserNameToIdResolver.get` lower-cases before its unknown-profile
+    /// answer), and the answer is cached under that name.
+    #[test]
+    fn a_legacy_owner_name_on_an_offline_dedicated_server_converts_to_the_lowercased_offline_player(
+    ) {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-legacy-owner-offline-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut cache, _warnings) = super::UserCache::load(dir.join("usercache.json"));
+        cache.resolve_offline_users = true;
+        let id = super::legacy_mob_owner_uuid_in(&mut cache, "Alex")
+            .expect("an offline-mode server resolves a legacy owner name");
+        assert_eq!(id, horizon_protocol::crypto::offline_uuid("alex"));
+        assert_ne!(id, horizon_protocol::crypto::offline_uuid("Alex"));
+        let cached = cache
+            .find_by_name("ALEX")
+            .expect("the resolved offline player is cached");
+        assert_eq!(cached.id, id);
+        assert_eq!(cached.name, "alex");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// `[antidupe]` enabled but unable to run stops the start with the reason, where it used to
     /// log one line and run without anti-dupe; off stays off, and on says its mode and tracking.
     #[test]
