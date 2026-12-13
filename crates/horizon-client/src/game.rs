@@ -4318,7 +4318,7 @@ impl Game<'_> {
             }
         }
         if &*name == "minecraft:lectern" {
-            self.open_lectern(pos);
+            self.open_lectern(pos, true);
             return;
         }
         if horizon_client::command_block::Mode::of_block(&name).is_some() {
@@ -4362,7 +4362,7 @@ impl Game<'_> {
                 self.container_edge_sound(key, true);
             }
         } else if matches!(&*name, "minecraft:beacon" | "minecraft:enchanting_table")
-            && self.open_station(pos, &name)
+            && self.open_station(pos, &name, true)
         {
             // Station menus whose block has a block entity, not a container.
             self.world.block_entities.get_or_insert_with(key, || {
@@ -4403,7 +4403,7 @@ impl Game<'_> {
         } else if self.open_mod_menu(key) {
             // A mod block's container (`native_block_entity_container`).
             self.container = Some(key);
-        } else if self.open_station(pos, &name) {
+        } else if self.open_station(pos, &name, true) {
             // Workstation menus: game/blocks/stations.rs.
         } else {
             self.message = Some((
