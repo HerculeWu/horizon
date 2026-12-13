@@ -30,9 +30,10 @@ impl Game<'_> {
             }
         } else if self.bare_inventory_open() && self.instabuild() {
             // InventoryScreen.containerTick: a player who gained infinite
-            // materials keeps an inventory, the creative one. A container,
-            // station or mount menu drawn on this screen is not the
-            // inventory screen and never swaps.
+            // materials keeps an inventory, the creative one. Container,
+            // station and mount screens share `Screen::Inventory` in
+            // Horizon but are not `InventoryScreen` in vanilla, so only
+            // the bare survival inventory swaps.
             self.enter_creative_screen();
         }
         Ok(())
