@@ -317,6 +317,46 @@ fn attribute_bases_survive_a_save_and_reload() {
     assert_eq!(back.health.health(), 40.0);
 }
 
+/// `LivingEntity.readAdditionalSaveData`: the saved
+/// `spawn_extra_particles_on_fall` comes back on the live body at login, so
+/// an explosion launch saved mid-flight still throws its extra particles;
+/// absent, it reads false, and a later respawn does not restore it again.
+#[test]
+#[ignore = "daily"]
+fn saved_spawn_extra_particles_on_fall_restores_the_live_flag() {
+    let Some(v) = crate::test_fixtures::vanilla() else {
+        eprintln!("skipped: prepared resources unavailable");
+        return;
+    };
+    let resources = &v.motion;
+    for (saved, expected) in [(Some(1), true), (Some(0), false), (None, false)] {
+        let mut entries = Vec::new();
+        if let Some(b) = saved {
+            entries.push((
+                "spawn_extra_particles_on_fall",
+                horizon_core::nbt::Tag::Byte(b),
+            ));
+        }
+        let tag = horizon_core::nbt::Tag::compound(entries);
+        let mut level = crate::save::Level::default();
+        level.read_player(&tag);
+        level.player_extra = Some(tag);
+        let mut body = PlayerMotion::new(resources, Vec3::ZERO).unwrap();
+        let mut pending = true;
+        body.load_saved_state_once(&mut pending, &level).unwrap();
+        assert_eq!(
+            body.spawn_extra_particles_on_fall, expected,
+            "saved={saved:?}"
+        );
+        body.spawn_extra_particles_on_fall = !expected;
+        body.load_saved_state_once(&mut pending, &level).unwrap();
+        assert_eq!(
+            body.spawn_extra_particles_on_fall, !expected,
+            "saved={saved:?}: login only"
+        );
+    }
+}
+
 #[test]
 #[ignore = "daily"]
 fn auto_jump_detects_collidable_entities() {

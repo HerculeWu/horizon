@@ -679,6 +679,17 @@ impl PlayerMotion {
                 .and_then(|t| crate::save::number(t.get("invulnerable_time")))
                 .unwrap_or(0) as i32;
             self.fall_distance = level.fall_distance;
+            // LivingEntity.readAdditionalSaveData:
+            // `getBooleanOr("spawn_extra_particles_on_fall", false)`, so a
+            // launch saved mid-flight still throws its extra fall particles.
+            self.spawn_extra_particles_on_fall = level
+                .player_fall_particles
+                .or_else(|| {
+                    extra
+                        .and_then(|t| crate::save::number(t.get("spawn_extra_particles_on_fall")))
+                        .map(|v| v != 0)
+                })
+                .unwrap_or(false);
             // LivingEntity.readAdditionalSaveData: the impulse context, so a launch
             // saved mid-air still measures its fall from the impact point.
             self.impulse = crate::save::saved_impulse(extra);

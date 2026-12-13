@@ -392,6 +392,13 @@ pub fn apply(guest: &mut Guest, level: &Level, prototypes: &crate::item_data::It
             .is_some_and(|v| v != 0),
         invulnerable_time: short("invulnerable_time", 0),
         impulse: crate::save::saved_impulse(extra),
+        // LivingEntity.readAdditionalSaveData:
+        // `getBooleanOr("spawn_extra_particles_on_fall", false)`.
+        spawn_extra_particles_on_fall: level.player_fall_particles.unwrap_or_else(|| {
+            extra
+                .and_then(|t| crate::save::number(t.get("spawn_extra_particles_on_fall")))
+                .is_some_and(|v| v != 0)
+        }),
     });
     guest.saved_vehicle = level.root_vehicle;
     guest.recipe_book = level.recipe_book.clone();
@@ -921,6 +928,7 @@ fn store_with_attachments(
         .or(guest.loaded_body);
     // LivingEntity.addAdditionalSaveData's impulse context, the live body's or the file's.
     level.player_impulse = body.map(|b| b.impulse);
+    level.player_fall_particles = body.map(|b| b.spawn_extra_particles_on_fall);
     if let Some(body) = body {
         level.fall_distance = body.fall_distance;
         level.motion = body.velocity;
