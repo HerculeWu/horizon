@@ -3711,8 +3711,7 @@ mod tests {
             mob.kind = std::sync::Arc::new(kind);
             let mut helmet = crate::items::ItemStack::new("minecraft:iron_helmet", 1);
             if trimmed {
-                helmet.data_mut().trim =
-                    Some(("minecraft:gold".into(), "minecraft:coast".into()));
+                helmet.data_mut().trim = Some(("minecraft:gold".into(), "minecraft:coast".into()));
             }
             mob.extra.equipment.set(HEAD, Some(helmet));
             if enchanted {
