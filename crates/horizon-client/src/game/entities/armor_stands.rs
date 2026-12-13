@@ -316,8 +316,10 @@ pub(super) fn worn_equipment_layers<'a>(
         assets.equipment.get(&asset)?.get(kind).map(Vec::as_slice)
     });
     let armor = ARMOR.map(|slot| {
-        let stack = m.extra.slot_stack(slot)?;
-        let asset = horizon_client::item_sync::equippable(stack, items)
+        // The effective stack: spawned equipment (`equip_stack`) keeps the
+        // plain item here, its trim and enchantments only in the gear store.
+        let stack = horizon_client::mobs::finalize::item_stack(m, slot)?;
+        let asset = horizon_client::item_sync::equippable(&stack, items)
             .filter(|e| e.slot == SLOT_NAMES[slot])
             .and_then(|e| e.asset_id)?;
         let kind = if m.is_baby() {
@@ -329,7 +331,7 @@ pub(super) fn worn_equipment_layers<'a>(
         };
         let layers = assets.equipment.get(&asset)?.get(kind)?;
         let trim = (kind != "humanoid_baby")
-            .then(|| assets.trim_texture(&asset, kind, stack))
+            .then(|| assets.trim_texture(&asset, kind, &stack))
             .flatten()
             .map(|t| t.sprite());
         Some(horizon_client::mobs::render::WornPiece { layers, trim })
@@ -532,14 +534,23 @@ impl Game<'_> {
         let items = self.items();
         let mut wanted: Vec<TrimTexture> = Vec::new();
         let guests = self.lan.iter().flat_map(|host| host.hub.guests.iter());
+        // A mob's effective stacks (`finalize::item_stack`): spawned
+        // equipment keeps the plain item, its trim only in the gear store.
+        let mob_stacks: Vec<Option<ItemStack>> = self
+            .mobs
+            .iter()
+            .filter(|m| !m.is_baby())
+            .flat_map(|m| {
+                horizon_items::equipment::ARMOR
+                    .map(|slot| horizon_client::mobs::finalize::item_stack(m, slot))
+            })
+            .collect();
         let stacks =
             self.armor
                 .iter()
                 .chain(guests.flat_map(|g| g.armor.iter()))
                 // A baby's `humanoid_baby` layers carry no trim.
-                .chain(self.mobs.iter().filter(|m| !m.is_baby()).flat_map(|m| {
-                    horizon_items::equipment::ARMOR.map(|slot| &m.extra.equipment[slot])
-                }))
+                .chain(mob_stacks.iter())
                 .zip(
                     ["helmet", "chestplate", "leggings", "boots"]
                         .into_iter()
@@ -3418,6 +3429,30 @@ mod worn_equipment_tests {
             [
                 "entity/equipment/humanoid_baby/iron",
                 "entity/equipment/humanoid_baby/iron",
+            ]
+        );
+    }
+    /// Spawned equipment (`equip_stack`, as in the trial-chamber equipment
+    /// table) keeps the plain item on the mob, its trim and enchantments only
+    /// in the gear store: the trim still draws over the armour.
+    #[test]
+    fn a_spawned_mobs_store_only_trim_still_draws() {
+        use horizon_items::equipment::CHEST;
+        let assets = assets();
+        let mut m = husk();
+        let chest = worn("minecraft:iron_chestplate", "chest", Some("minecraft:iron"));
+        m.extra.equipment.set(CHEST, Some(chest));
+        horizon_client::mobs::gear::set_trim(
+            &mut m,
+            horizon_client::mobs::gear::CHEST,
+            Some(("minecraft:gold".into(), "minecraft:coast".into())),
+        );
+        let gold = "minecraft:trims/color_palettes/gold";
+        assert_eq!(
+            textures(&m, &assets),
+            [
+                "entity/equipment/humanoid/iron".to_owned(),
+                format!("horizon/trim/minecraft:trims/entity/humanoid/coast/{gold}"),
             ]
         );
     }

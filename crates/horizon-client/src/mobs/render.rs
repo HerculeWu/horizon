@@ -3696,21 +3696,23 @@ mod tests {
 
     /// `EquipmentLayerRenderer.renderLayers`: the glint of an enchanted piece
     /// goes on its first layer only when it has no trim, and on the trim
-    /// layer of a trimmed one; an unenchanted piece glints nowhere.
+    /// layer of a trimmed one; an unenchanted piece glints nowhere. The trim
+    /// may live on the kept stack or only in the gear store (spawned
+    /// equipment): both resolve through the same effective stack.
     #[test]
     fn an_enchanted_trimmed_piece_glints_only_on_its_trim() {
         use horizon_items::equipment::HEAD;
         // Iron's one equipment layer, as the game resolves it.
         let iron = [("entity/equipment/humanoid/iron".to_owned(), None)];
         let atlas = |_: &str| Some([0.0, 0.0, 1.0, 1.0]);
-        let draw = |enchanted: bool, trimmed: bool| {
+        let draw = |enchanted: bool, stack_trim: bool, store_trim: bool| {
             let (mut mob, data) = humanoid_zombie();
             let mut kind = (*mob.kind).clone();
             kind.layers
                 .insert("zombie#helmet".into(), kind.model.clone());
             mob.kind = std::sync::Arc::new(kind);
             let mut helmet = crate::items::ItemStack::new("minecraft:iron_helmet", 1);
-            if trimmed {
+            if stack_trim {
                 helmet.data_mut().trim = Some(("minecraft:gold".into(), "minecraft:coast".into()));
             }
             mob.extra.equipment.set(HEAD, Some(helmet));
@@ -3718,13 +3720,14 @@ mod tests {
                 let protection = vec![("minecraft:protection".into(), 1)];
                 crate::mobs::gear::set(&mut mob, crate::mobs::gear::HEAD, protection);
             }
-            if trimmed {
+            if store_trim {
                 crate::mobs::gear::set_trim(
                     &mut mob,
                     crate::mobs::gear::HEAD,
                     Some(("minecraft:gold".into(), "minecraft:coast".into())),
                 );
             }
+            let trimmed = stack_trim || store_trim;
             let worn = WornArmor {
                 armor: std::array::from_fn(|i| {
                     (i == 0).then_some(WornPiece {
@@ -3770,20 +3773,23 @@ mod tests {
         assert!(whole > 0);
         let glints = |v: &[Vertex]| v.iter().all(|v| v.layer == ARMOR_GLINT);
         let unglinted = |v: &[Vertex]| v.iter().all(|v| v.layer == 0);
-        // Enchanted and trimmed: the base layer is plain, the trim glints.
-        let trimmed = draw(true, true);
-        assert_eq!(trimmed.len(), 3 * whole, "the body, the helmet, its trim");
-        assert!(unglinted(&trimmed[whole..2 * whole]));
-        assert!(glints(&trimmed[2 * whole..]));
+        // Enchanted and trimmed, the trim on the stack or only in the gear
+        // store: the base layer is plain, the trim glints.
+        for (stack_trim, store_trim) in [(true, false), (false, true)] {
+            let trimmed = draw(true, stack_trim, store_trim);
+            assert_eq!(trimmed.len(), 3 * whole, "the body, the helmet, its trim");
+            assert!(unglinted(&trimmed[whole..2 * whole]));
+            assert!(glints(&trimmed[2 * whole..]));
+        }
         // Enchanted and untrimmed: the base layer glints.
-        let plain = draw(true, false);
+        let plain = draw(true, false, false);
         assert_eq!(plain.len(), 2 * whole, "the body and the helmet");
         assert!(glints(&plain[whole..]));
         // Unenchanted: neither layer glints, trimmed or not.
-        let dull_trimmed = draw(false, true);
+        let dull_trimmed = draw(false, false, true);
         assert_eq!(dull_trimmed.len(), 3 * whole);
         assert!(unglinted(&dull_trimmed[whole..]));
-        let dull = draw(false, false);
+        let dull = draw(false, false, false);
         assert_eq!(dull.len(), 2 * whole);
         assert!(unglinted(&dull[whole..]));
     }
