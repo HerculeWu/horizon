@@ -78,6 +78,23 @@ pub fn level(m: &Mob, slot: usize, id: &str) -> u32 {
 pub fn enchanted(m: &Mob, slot: usize) -> bool {
     gear(m).is_some_and(|g| !g.slots[slot].is_empty())
 }
+/// Whether what `m` wears in `slot` (a `gear` slot) has a trim: in the gear
+/// store or on the stack it keeps (`finalize::item_stack` overlays the one
+/// onto the other for the stack it hands out).
+pub fn trimmed(m: &Mob, slot: usize) -> bool {
+    use horizon_items::equipment::{CHEST as ECHEST, FEET as EFEET, HEAD as EHEAD, LEGS as ELEGS};
+    let equipment = match slot {
+        HEAD => EHEAD,
+        CHEST => ECHEST,
+        LEGS => ELEGS,
+        FEET => EFEET,
+        _ => return gear(m).is_some_and(|g| g.trims[slot].is_some()),
+    };
+    gear(m).is_some_and(|g| g.trims[slot].is_some())
+        || m.extra
+            .slot_stack(equipment)
+            .is_some_and(|s| s.data().and_then(|d| d.trim.as_ref()).is_some())
+}
 /// Replace the enchantments of a slot; an empty list removes them. The slot's
 /// item is new, so its trim goes too (`set_trim` puts one back).
 pub fn set(m: &mut Mob, slot: usize, levels: Levels) {

@@ -449,8 +449,9 @@ impl Game<'_> {
             let Some(part) = assets.player.get(layer) else {
                 continue;
             };
-            // EquipmentLayerRenderer.renderLayers: NO_OVERLAY, the armour
-            // glint on the first layer and on the trim when `stack.hasFoil()`.
+            // EquipmentLayerRenderer.renderLayers: NO_OVERLAY, the shader
+            // glint (`renderShaderGlint = hasFoil && !hasTrim`) on the first
+            // layer, and on the trim layer when `stack.hasFoil()`.
             let item_glint = self
                 .res
                 .items()
@@ -458,11 +459,12 @@ impl Game<'_> {
                 .props
                 .get(item)
                 .and_then(|p| p.glint);
-            let overlay = if stack.is_some_and(|s| s.has_foil(item_glint)) {
-                horizon_client::mobs::render::ARMOR_GLINT
-            } else {
-                0
-            };
+            let foil = stack.is_some_and(|s| s.has_foil(item_glint));
+            let has_trim = stack.is_some_and(|s| {
+                s.extra.as_ref().and_then(|e| e.trim.as_ref()).is_some()
+            });
+            let (overlay, trim_overlay) =
+                horizon_client::mobs::render::armor_glint_overlays(foil, has_trim);
             // Every layer of the asset, the leather overlay too, then the
             // trim layer over the armour.
             let cit = stack.and_then(|s| self.cit_worn_rule(Kind::Armor, s));
@@ -497,15 +499,15 @@ impl Game<'_> {
             if let Some(r) = stack
                 .and_then(|s| assets.trim_texture(&asset, kind, s))
                 .and_then(|t| self.gui.atlas.sprites.get(&t.sprite()))
-                && let Some((color, overlay)) = horizon_client::mobs::render::shown_draw(
+                && let Some((color, trim_overlay)) = horizon_client::mobs::render::shown_draw(
                     &shown,
                     worn_slot,
                     Drawn::Trim,
                     0xFFFF_FFFF,
-                    overlay,
+                    trim_overlay,
                 )
             {
-                out.push((part, [r.u0, r.v0, r.u1, r.v1], color, overlay, false));
+                out.push((part, [r.u0, r.v0, r.u1, r.v1], color, trim_overlay, false));
             }
         }
         out
@@ -2233,8 +2235,8 @@ impl Game<'_> {
             let Some(part) = assets.layers.get(&(layer, a.small)) else {
                 continue;
             };
-            // ArmorStandRenderer's HumanoidArmorLayer: the armour glint
-            // when `stack.hasFoil()`, as on a living entity.
+            // ArmorStandRenderer's HumanoidArmorLayer: the armour glint when
+            // `stack.hasFoil()`, gated on the trim as on a living entity.
             let item_glint = self
                 .res
                 .items()
@@ -2242,17 +2244,22 @@ impl Game<'_> {
                 .props
                 .get(&stack.item)
                 .and_then(|p| p.glint);
-            let overlay = if stack.has_foil(item_glint) {
-                horizon_client::mobs::render::ARMOR_GLINT
-            } else {
-                0
-            };
+            let has_trim = stack
+                .extra
+                .as_ref()
+                .and_then(|e| e.trim.as_ref())
+                .is_some();
+            let (overlay, trim_overlay) = horizon_client::mobs::render::armor_glint_overlays(
+                stack.has_foil(item_glint),
+                has_trim,
+            );
             // ArmorStandArmorModel.setupAnim: the same pose as the stand.
             let lp = layer_poses.get_or_insert_with(Poses::pooled);
             lp.reset(part);
             apply_pose(lp, &a.pose);
             // EquipmentLayerRenderer: every layer of the asset, the leather overlay
-            // too; the shader glint goes on the first layer only (renderShaderGlint).
+            // too; the shader glint goes on the first layer only, and not at
+            // all when the piece has a trim (renderShaderGlint).
             let cit = self.cit_worn_rule(Kind::Armor, stack);
             for (i, (texture, undyed)) in layers.iter().enumerate() {
                 let Some(uv) = self.armor_layer_rect(cit, &asset, kind, texture) else {
@@ -2290,7 +2297,8 @@ impl Game<'_> {
                     );
                 }
             }
-            // EquipmentLayerRenderer: the trim layer over the armour.
+            // EquipmentLayerRenderer: the trim layer over the armour, with
+            // the glint when the stack has foil.
             if let Some(trim) = assets
                 .trim_texture(&asset, kind, stack)
                 .and_then(|t| uv_of(&t.sprite()))
@@ -2304,7 +2312,7 @@ impl Game<'_> {
                     0.0,
                     0xFFFF_FFFF,
                     packed,
-                    overlay,
+                    trim_overlay,
                     out,
                 );
             }
