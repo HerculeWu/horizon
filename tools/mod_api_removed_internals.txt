@@ -217,3 +217,10 @@ horizon_client::game::deflect::redirectable  #22416
 horizon_client::game::explosion::redirectable_projectile_kind  #22416
 horizon_client::game::lan_actions::attack_checks::arrow_attackable  #22416
 horizon_client::game::creatures::pickable_projectile_hitboxes_into  #22416
+horizon_client::game::commands::Game<'_>::clone_between  #22896
+horizon_client::game::commands::Game<'_>::clone_dimension  #22896
+horizon_client::game::commands::Game<'_>::clone_enter  #22896
+horizon_client::game::commands::Game<'_>::clone_levels  #22896
+horizon_client::game::commands::Game<'_>::clone_loaded  #22896
+horizon_client::game::commands::Game<'_>::cmd_clone  #22896
+horizon_client::game::commands::Game<'_>::item_display_name  #22896
