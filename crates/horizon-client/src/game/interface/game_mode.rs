@@ -81,6 +81,12 @@ impl Game<'_> {
     /// `InventoryScreen.containerTick` and `CreativeModeInventoryScreen.containerTick`
     /// on a mode change: the inventory the player has open follows the mode.
     fn mode_changed_under_inventory(&mut self) {
+        // A prompt over the inventory is the current screen in vanilla
+        // (`Gui.setScreen` replaced it), so no inventory tick runs under
+        // it; the tick swap catches up once the prompt is answered.
+        if self.prompt_open() {
+            return;
+        }
         let from = self.screen;
         match inventory_after_mode(from, self.creative, self.bare_inventory_open()) {
             Screen::Creative => self.enter_creative_screen(),
@@ -115,14 +121,17 @@ impl Game<'_> {
     /// The bare survival `InventoryScreen` is open: no chest, station, mount
     /// or crafting-table menu drawn on the same `Screen` (their side state
     /// is what `screen_label` tells those apart by, and a 3×3 crafting grid
-    /// is a crafting table's). Only its `containerTick` swaps to the creative
-    /// screen in vanilla; the container screens' ticks do not.
+    /// is a crafting table's), and no prompt over it (a prompt is the
+    /// current screen in vanilla, so the covered inventory never ticks).
+    /// Only its `containerTick` swaps to the creative screen in vanilla;
+    /// the container screens' ticks do not.
     pub(super) fn bare_inventory_open(&self) -> bool {
         self.screen == Screen::Inventory
             && self.station.is_none()
             && self.container.is_none()
             && !self.mount_active()
             && self.craft_size != 3
+            && !self.prompt_open()
     }
 
     pub(in crate::game) fn spectator(&self) -> bool {
@@ -645,6 +654,46 @@ mod tests {
             game.screen == Screen::Creative,
             "the bare inventory swaps once nothing covers it"
         );
+    }
+
+    /// A prompt over the inventory is the current screen in vanilla, so
+    /// neither inventory's tick runs under it: an instabuild flip while a
+    /// prompt covers the bare inventory (or the creative screen) swaps
+    /// nothing, and the swap happens on the tick after the prompt closes.
+    #[test]
+    #[ignore = "daily"]
+    fn prompt_over_inventory_defers_the_instabuild_swap() {
+        use horizon_client::lan::abilities::PlayerAbilities;
+        let mut resources = None;
+        let mut game = crate::game::native_machines::tests::server_game(&mut resources);
+        game.options.execution_role = crate::game::execution_role::ExecutionRole::Client;
+        game.screen = Screen::Inventory;
+        game.creative = false;
+        let mut abilities = PlayerAbilities::default();
+        abilities.update_for_mode(1);
+        game.acting_abilities = Some(abilities);
+        game.link_prompt = Some("https://example.invalid/".into());
+        let _ = game.tick();
+        assert!(
+            game.screen == Screen::Inventory,
+            "no swap under a prompt"
+        );
+        game.link_prompt = None;
+        let _ = game.tick();
+        assert!(
+            game.screen == Screen::Creative,
+            "the bare inventory swaps once the prompt closes"
+        );
+        game.acting_abilities.as_mut().unwrap().instabuild = false;
+        game.link_prompt = Some("https://example.invalid/".into());
+        let _ = game.tick();
+        assert!(
+            game.screen == Screen::Creative,
+            "no swap back under a prompt"
+        );
+        game.link_prompt = None;
+        let _ = game.tick();
+        assert!(game.screen == Screen::Inventory);
     }
 
     /// Entering the creative screen puts the carried stack away; what a
