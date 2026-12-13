@@ -121,6 +121,7 @@ public final class VanillaCrackFeedbackOracle {
         level.state = state;
         level.stages = new ArrayList<>();
         player.world = level;
+        player.inRange = true;
         player.setId(1);
         var mode = new Mode(player);
         var pos = new BlockPos(0, 100, 0);
