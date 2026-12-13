@@ -363,8 +363,10 @@ fn saved_spawn_extra_particles_on_fall_restores_the_live_flag() {
         );
         // The raw-tag fallback (`player_fall_particles` never spoken): the
         // same byte-value read straight from the saved compound.
-        let mut raw = crate::save::Level::default();
-        raw.player_extra = Some(tag.clone());
+        let raw = crate::save::Level {
+            player_extra: Some(tag.clone()),
+            ..Default::default()
+        };
         let mut body = PlayerMotion::new(resources, Vec3::ZERO).unwrap();
         let mut pending = true;
         body.load_saved_state_once(&mut pending, &raw).unwrap();
