@@ -634,6 +634,7 @@ impl Game<'_> {
             }
             Target::Fangs(id) => {
                 let owner = self.loaded_fangs_owner(&tag);
+                let owner_uuid = Self::fangs_owner_uuid(&tag);
                 let at = entity_nbt::position(&tag).ok_or_else(stale)?;
                 if let Some(i) = self.fangs.list.iter().position(|e| e.id == id) {
                     self.fangs.list.update(i, |f| {
@@ -642,6 +643,7 @@ impl Game<'_> {
                         f.warmup =
                             horizon_client::save::number(tag.get("Warmup")).unwrap_or(0) as i32;
                         f.owner = owner;
+                        f.owner_uuid = owner_uuid;
                     });
                 }
             }
@@ -1689,8 +1691,10 @@ impl Game<'_> {
         // an entity in the level holds refuses the whole tree, before any of
         // it joins (players are not looked at here).
         if self.summon_tree_uuids(&tag).into_iter().any(|u| {
-            self.target_with_uuid(u)
-                .is_some_and(|t| t != Target::Player)
+            self.target_with_uuid(u).is_some_and(|t| t != Target::Player)
+                // A live bolt holds its summon UUID too, though no command
+                // target stands for it (`Level.getEntity(UUID)` finds it).
+                || self.bolts.iter().any(|b| b.uuid == Some(u))
         }) {
             return Err(err("commands.summon.failed.uuid", &[]));
         }
