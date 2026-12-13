@@ -646,7 +646,7 @@ impl Game<'_> {
             self.mobs
                 .iter()
                 .filter(|m| {
-                    horizon_client::scoreboard::teams_allied(team.as_ref(), self.mob_team(m.id))
+                    horizon_client::scoreboard::teams_allied(team.as_ref(), self.mob_team_of(m))
                 })
                 .map(|m| m.id)
                 .collect()
