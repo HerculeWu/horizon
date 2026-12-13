@@ -22,9 +22,9 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
         let rain = f32::from_bits(u32::from_str_radix(p[1], 16)?);
         world.shape = shape;
         world.weather.rain_level = (rain, rain);
-        write!(
+        writeln!(
             output,
-            "{case} {} {} {:08x} {}\n",
+            "{case} {} {} {:08x} {}",
             p[0],
             p[1],
             world.weather.rain_level.1.to_bits(),
