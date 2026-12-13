@@ -178,7 +178,7 @@ pub struct TickCtx<'a> {
 /// `Level.isRaining` for a level named `dimension` whose world is `world`:
 /// `canHaveWeather() && getRainLevel(1.0) > 0.2`, where can-have-weather is
 /// sky light, no ceiling and not the End.
-pub(in crate::lan) fn level_is_raining(dimension: &str, world: &World) -> bool {
+pub fn level_is_raining(dimension: &str, world: &World) -> bool {
     world.shape.sky_light
         && !world.shape.has_ceiling
         && dimension != "minecraft:the_end"
