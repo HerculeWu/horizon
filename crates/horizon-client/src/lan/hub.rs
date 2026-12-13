@@ -491,6 +491,11 @@ pub struct Hub {
     pub overworld_partial: f32,
     /// The End clock instance's partial tick, told for the other clocks.
     pub end_partial: f32,
+    /// A clock was mutated by a command (`ServerClockManager.modifyClock`):
+    /// the next tick tells every guest the full clock state at once, even
+    /// when the change is inside `sync_world`'s jump threshold (a partial
+    /// reset on a paused clock). Cleared after that tick's viewed-level send.
+    pub clock_dirty: bool,
     ticking: (f32, bool),
     /// The `tick_steps` count last broadcast.
     stepping: u32,
@@ -913,6 +918,7 @@ impl Hub {
             level_clock: None,
             overworld_partial: 0.0,
             end_partial: 0.0,
+            clock_dirty: false,
             ticking: (20.0, false),
             stepping: 0,
             ops: Default::default(),
@@ -2972,6 +2978,9 @@ impl Hub {
         crate::spans::time("lan_sync_world", || self.sync_world(ctx));
         crate::spans::time("lan_chunks", || self.update_chunks(ctx));
         crate::spans::time("lan_viewed_levels", || self.send_viewed(ctx));
+        // Both clock publications this tick (in-place and viewed) have seen
+        // a pending mutation; the next one publishes afresh.
+        self.clock_dirty = false;
         crate::spans::time("lan_block_changes", || {
             self.broadcast_light_changes(ctx.world);
             self.broadcast_block_changes(ctx.world);
@@ -3245,10 +3254,15 @@ impl Hub {
             }));
         }
         // ServerClockManager.modifyClock: a day that jumped (`time set`, `time
-        // add`) or a new rate updates the overworld clock.
+        // add`) or a new rate updates the overworld clock. A command mutation
+        // (`clock_dirty`) is told whole at once, partial reset included, even
+        // inside the step; the threshold blocks below then stand down.
         let (day, rate) = (self.overworld_day.unwrap_or(world.day_time), ctx.clock_rate);
         let step = i64::from(rate.ceil() as i32).max(1);
-        if self.last_clock != i64::MIN
+        let dirty = self.clock_dirty;
+        if dirty {
+            self.broadcast_clock(world, rate, &self.time_packet(world, rate));
+        } else if self.last_clock != i64::MIN
             && ((day - self.last_clock).abs() > step || rate != self.last_rate)
         {
             let overworld = self
@@ -3278,7 +3292,8 @@ impl Hub {
                 let total = world.day_time;
                 let (last_total, last_rate) = self.last_level_clock;
                 let step = i64::from(level_rate.ceil() as i32).max(1);
-                if last_total != i64::MIN
+                if !dirty
+                    && last_total != i64::MIN
                     && ((total - last_total).abs() > step || level_rate != last_rate)
                     && let Some(clock) = self.sync.id("minecraft:world_clock", &name)
                 {
@@ -6073,6 +6088,9 @@ impl Hub {
             entering.last_level_clock,
             entering.weather,
         );
+        // A mutation pending for the level left is not one of the level
+        // entered; its players are fully synced as they travel.
+        self.clock_dirty = false;
         self.config.dimension = dimension.to_owned();
         self.dimension_type = self
             .sync
@@ -6799,10 +6817,9 @@ mod guest_lookup_and_sync_hidden_tests {
         )
     }
 
-    /// `ServerClockInstance.packNetworkState`: the full sync packet carries each
-    /// clock instance's partial tick (and rate), not a 0 partial.
-    #[test]
-    fn time_packet_carries_each_clocks_partial_tick() {
+    /// A hub whose sync knows three world clocks: overworld (0), the end (1)
+    /// and a test clock (2).
+    fn hub_with_clock_ids() -> Hub {
         let mut sync = data::SyncData::empty();
         sync.dynamic.registries.insert(
             "minecraft:world_clock".to_string(),
@@ -6840,7 +6857,7 @@ mod guest_lookup_and_sync_hidden_tests {
             levels: Default::default(),
             level_seeds: Default::default(),
         };
-        let mut hub = Hub::new(
+        Hub::new(
             lan,
             sync,
             encoder,
@@ -6848,7 +6865,14 @@ mod guest_lookup_and_sync_hidden_tests {
             crate::test_resources::loop_context(
                 horizon_world::native_load_context::LoopSide::Server,
             ),
-        );
+        )
+    }
+
+    /// `ServerClockInstance.packNetworkState`: the full sync packet carries each
+    /// clock instance's partial tick (and rate), not a 0 partial.
+    #[test]
+    fn time_packet_carries_each_clocks_partial_tick() {
+        let mut hub = hub_with_clock_ids();
         hub.overworld_partial = 0.37;
         hub.end_partial = 0.61;
         hub.level_clock = Some(("minecraft:test_clock".to_string(), 2.0, 0.53));
@@ -6864,6 +6888,63 @@ mod guest_lookup_and_sync_hidden_tests {
         assert_eq!(by_id[&0], (0.37, 1.0), "the overworld clock");
         assert_eq!(by_id[&1], (0.61, 1.0), "the end clock");
         assert_eq!(by_id[&2], (0.53, 2.0), "the level clock");
+    }
+
+    /// `modifyClock`: a partial reset whose total moved within the tick's
+    /// step (a paused clock set +1) is still published at once, not
+    /// swallowed by the jump threshold in `sync_world`.
+    #[test]
+    fn a_clock_mutation_publishes_even_inside_the_jump_step() {
+        let mut hub = hub_with_clock_ids();
+        let (mut guest, rx) = make_guest(1, 42, "Paused");
+        guest.placed = true;
+        hub.guests.push(guest);
+        let mut world = World::new(horizon_world::registry::BlockStateId(0), 0);
+        world.day_time = 100;
+        let mut next_entity = 2;
+        let border = crate::worldborder::WorldBorder::default();
+        let mut ctx = TickCtx {
+            sea_level: 63,
+            world: &mut world,
+            entities: &[],
+            next_entity: &mut next_entity,
+            spawn: [0.5, 64.0, 0.5],
+            spawn_angle: [0.0; 2],
+            spawn_dimension: "minecraft:overworld",
+            difficulty: 2,
+            difficulty_locked: false,
+            clock_rate: 0.0,
+            tick_rate: 20.0,
+            tick_frozen: false,
+            tick_steps: Default::default(),
+            collision: None,
+            border: &border,
+            streaming: None,
+        };
+        hub.overworld_partial = 0.5;
+        hub.sync_world(&ctx);
+        drain_packet_ids(&rx);
+        hub.ticks = 1;
+        // Paused: total +1 is inside the step (1) and the rate is unchanged,
+        // so without a mutation nothing is told.
+        ctx.world.day_time = 101;
+        hub.sync_world(&ctx);
+        assert!(drain_packet_ids(&rx).is_empty(), "inside the step, silence");
+        // The mutation (the partial reset to 0) is told whole at once, in
+        // the tick that also clears the dirty mark after both publications.
+        hub.overworld_partial = 0.0;
+        hub.clock_dirty = true;
+        hub.tick(&mut ctx);
+        assert_eq!(
+            drain_packet_ids(&rx)
+                .into_iter()
+                .filter(|packet| *packet == id::SET_TIME)
+                .count(),
+            1,
+            "the mutation is told once"
+        );
+        hub.sync_world(&ctx);
+        assert!(drain_packet_ids(&rx).is_empty(), "not told twice");
     }
 
     fn make_guest(conn: u32, uuid: u128, name: &str) -> (Guest, Receiver<Out>) {

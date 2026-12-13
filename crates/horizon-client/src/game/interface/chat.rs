@@ -2140,6 +2140,16 @@ impl Game<'_> {
             }
         }
     }
+    /// A `/time` mutation of a clock instance (`ServerClockManager.modifyClock`):
+    /// refresh what the hub would tell and mark it dirty for the next tick's
+    /// publication, partial resets included — the jump threshold in
+    /// `sync_world` alone would swallow a reset whose total barely moved.
+    pub(in crate::game) fn note_clock_mutation(&mut self) {
+        self.sync_hub_clocks();
+        if let Some(host) = self.lan.as_mut() {
+            host.hub.clock_dirty = true;
+        }
+    }
     /// Makes `to` the clock `World.day_time` follows, as the level entered has it as its default
     /// clock: the clock that was followed keeps its total in the table. Returns the total
     /// `World.day_time` takes.

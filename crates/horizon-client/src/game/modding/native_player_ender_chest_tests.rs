@@ -180,7 +180,8 @@ fn a_write_while_the_local_ender_chest_is_open_survives_closing_it() {
 
 /// `SimpleContainer.setItem`: a stack written to an ender chest slot is limited to the
 /// container max, `min(99, stack.getMaxStackSize())` — 100 dirt become 64, 2 shields 1,
-/// as the GUI path already did through the menu's put.
+/// as the GUI path already did through the menu's put. The stack's own effective max
+/// counts in any numeric form: a byte `max_stack_size=99` admits 99.
 #[test]
 #[ignore = "daily"]
 fn an_over_max_stack_written_to_an_ender_slot_is_limited_to_the_container_max() {
@@ -196,6 +197,16 @@ fn an_over_max_stack_written_to_an_ender_slot_is_limited_to_the_container_max() 
             Some(horizon_client::items::ItemStack::new("minecraft:shield", 2)),
         ));
         assert_eq!(game.ender_items[1].as_ref().map(|s| s.count), Some(1));
+        let mut wide = horizon_client::items::ItemStack::new("minecraft:dirt", 100);
+        wide.data_mut().set_other(
+            "minecraft:max_stack_size",
+            Some(horizon_core::nbt::Tag::Byte(99)),
+        );
+        assert!(game.slot_set(
+            &super::commands::items::Slot::Ender(2),
+            Some(wide),
+        ));
+        assert_eq!(game.ender_items[2].as_ref().map(|s| s.count), Some(99));
     });
 }
 

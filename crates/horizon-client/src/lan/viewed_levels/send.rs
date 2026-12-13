@@ -388,7 +388,7 @@ impl Hub {
         let sync_time = self.ticks.is_multiple_of(20);
         let clock = Clock::now(self, world, clock_rate);
         let clocks = (self.guests[i].viewed.view(&dimension))
-            .filter(|view| view.clock.changed(&clock))
+            .filter(|view| self.clock_dirty || view.clock.changed(&clock))
             .map(|_| self.time_packet(world, clock_rate).encode());
         self.guests.update(i, |g| {
             let Some(view) = g.viewed.views.get_mut(&dimension) else {
