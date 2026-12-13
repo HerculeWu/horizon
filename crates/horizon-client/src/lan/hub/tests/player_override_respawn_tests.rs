@@ -108,3 +108,75 @@ fn a_respawn_keeps_a_players_own_weather_and_time_only_in_the_same_level() {
             .any(|c| c.clock == 0 && c.total_ticks == 18_000)
     );
 }
+
+/// `PlayerList.sendLevelInfo` tells a joiner the rain by `Level.isRaining`
+/// (can have weather and rain level above 0.2), not by the raining flag:
+/// a flag already set with the level still fading in (0.1), and a
+/// weatherless level (no sky light) at full level, both send no rain
+/// events, while the same flag at full level in the overworld sends them.
+#[test]
+fn a_joiner_is_told_the_rain_by_the_level_not_the_flag() {
+    let (mut hub, rx) = hub_with_a_guest();
+    let mut world = World::new(horizon_world::registry::BlockStateId(0), 0);
+    let mut next_entity = 2;
+    let border = crate::worldborder::WorldBorder::default();
+    let ctx = TickCtx {
+        sea_level: 63,
+        world: &mut world,
+        entities: &[],
+        next_entity: &mut next_entity,
+        spawn: [0.5, 64.0, 0.5],
+        spawn_angle: [0.0; 2],
+        spawn_dimension: "minecraft:overworld",
+        difficulty: 2,
+        difficulty_locked: false,
+        clock_rate: 1.0,
+        tick_rate: 20.0,
+        tick_frozen: false,
+        tick_steps: Default::default(),
+        collision: None,
+        border: &border,
+        streaming: None,
+    };
+    let no_rain_events = |weather: &[(u8, f32)]| {
+        weather
+            .iter()
+            .all(|&(event, _)| event != game_event::START_RAINING)
+            && !weather
+                .iter()
+                .any(|&(event, _)| event == game_event::RAIN_LEVEL)
+            && !weather
+                .iter()
+                .any(|&(event, _)| event == game_event::THUNDER_LEVEL)
+    };
+    // Mid-transition: the flag is set, the level is only 0.1 up.
+    ctx.world.weather.raining = true;
+    ctx.world.weather.rain_level = (0.09, 0.1);
+    ctx.world.weather.thunder_level = (0.0, 0.0);
+    sent(&rx);
+    hub.respawn(0, [0.5, 64.0, 0.5], None, &ctx);
+    let (weather, _) = sent(&rx);
+    assert!(no_rain_events(&weather), "transition: {weather:?}");
+    assert!(
+        !weather
+            .iter()
+            .any(|&(event, _)| event == game_event::STOP_RAINING)
+    );
+    // A weatherless level at a full rain level.
+    ctx.world.weather.rain_level = (1.0, 1.0);
+    ctx.world.weather.thunder_level = (1.0, 1.0);
+    ctx.world.shape = crate::chunk::LevelShape::NETHER;
+    hub.respawn(0, [0.5, 64.0, 0.5], None, &ctx);
+    let (weather, _) = sent(&rx);
+    assert!(no_rain_events(&weather), "weatherless: {weather:?}");
+    // The same flag and level where the level can have weather.
+    ctx.world.shape = crate::chunk::LevelShape::OVERWORLD;
+    hub.respawn(0, [0.5, 64.0, 0.5], None, &ctx);
+    let (weather, _) = sent(&rx);
+    assert!(
+        weather.contains(&(game_event::START_RAINING, 0.0)),
+        "overworld rain: {weather:?}"
+    );
+    assert!(weather.contains(&(game_event::RAIN_LEVEL, 1.0)));
+    assert!(weather.contains(&(game_event::THUNDER_LEVEL, 1.0)));
+}
