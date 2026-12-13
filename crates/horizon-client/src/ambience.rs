@@ -27,7 +27,8 @@ pub struct AmbientSounds {
     pub additions: Vec<(String, f64)>,
 }
 impl AmbientSounds {
-    fn parse(v: &Value) -> Self {
+    /// An attribute value's JSON, as a timeline track or a biome/dimension entry carries it.
+    pub fn parse(v: &Value) -> Self {
         let mood = &v["mood"];
         let addition =
             |a: &Value| Some((a["sound"].as_str()?.to_owned(), a["tick_chance"].as_f64()?));

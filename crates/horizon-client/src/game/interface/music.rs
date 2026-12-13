@@ -312,10 +312,30 @@ impl Game<'_> {
         let feet = [p.position.x, p.position.y, p.position.z];
         let eye_y = feet[1] + f64::from(p.dimensions.eye_height);
         let biome = self.biome_at(feet);
-        let sounds =
+        let mut sounds =
             self.res
                 .ambient()
                 .at(self.dim.id(), biome, world_biomes!(self).pack_file(biome));
+        // `EnvironmentAttributeSystem.addDynamicLayers`: the dimension's timeline tracks
+        // evaluate after the dimension and biome layers, so one keyframing
+        // `audio/ambient_sounds` replaces the loop sound (the weather maps carry no
+        // ambient entry, so its levels cannot change this attribute).
+        let environment = self.dim_environment();
+        if environment.has_timeline_layer("audio/ambient_sounds") {
+            let biome_map = environment.biome(biome);
+            let clock = |name: &str| self.named_clock_time(name);
+            if let Some(horizon_world::environment_attributes::Value::Other(json)) = environment
+                .value_at(
+                    "audio/ambient_sounds",
+                    &clock,
+                    (0.0, 0.0),
+                    biome_map,
+                    biome_map,
+                )
+            {
+                sounds = horizon_client::ambience::AmbientSounds::parse(&json);
+            }
+        }
         let underwater = self.eye_in_water(feet[0], eye_y, feet[2]);
         let world = &self.world;
         let light = |b: [i32; 3]| {
