@@ -80,8 +80,9 @@ fn block_updates(rx: &mpsc::Receiver<Out>) -> Vec<[i32; 3]> {
 
 /// One line of the above-build-limit trace the crack-feedback parity harness
 /// compares with vanilla (`tools/test_crack_feedback_parity.py`): the
-/// corrections' heights, then the dig conn 1 is destroying (`digY`/`digStart`,
-/// `-1` when none is).
+/// corrections' heights, then the destroy clock conn 1's dig last set
+/// (`digY`/`digStart`: `destroy_pos`/`dig_start`, retained after a dig ends
+/// until the next START sets them, `-1`/`0` before any dig).
 fn append_above_limit_trace(line: String) {
     if let Some(path) = std::env::var_os("HORIZON_ABOVE_LIMIT_TRACE") {
         let mut file = std::fs::OpenOptions::new()
@@ -96,8 +97,11 @@ fn append_above_limit_trace(line: String) {
 
 fn dig_trace(game: &Game<'_>) -> (i32, i64) {
     match game.lan.as_ref().and_then(|host| host.play.get(&1)) {
-        Some(play) if play.digging.is_some() => (play.digging.unwrap().0[1], play.dig_start as i64),
-        _ => (-1, -1),
+        Some(play) => (
+            play.destroy_pos.map(|pos| pos[1]).unwrap_or(-1),
+            play.dig_start as i64,
+        ),
+        None => (-1, 0),
     }
 }
 

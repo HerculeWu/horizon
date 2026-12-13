@@ -82,14 +82,13 @@ public final class VanillaCrackFeedbackOracle {
         }
     }
 
-    /** The dig in progress as `{digY, digStart}`, both `-1` when none is. */
+    /** The destroy clock as `{destroyY, destroyProgressStart}`: retained
+     * after a dig ends (an ABORT does not clear either field), `-1`/`0`
+     * before any dig. */
     static int[] digState(ServerPlayerGameMode mode) throws Exception {
         var startField = ServerPlayerGameMode.class.getDeclaredField("destroyProgressStart");
         startField.setAccessible(true);
         int start = startField.getInt(mode);
-        if (start <= 0) {
-            return new int[] {-1, -1};
-        }
         var posField = ServerPlayerGameMode.class.getDeclaredField("destroyPos");
         posField.setAccessible(true);
         var pos = (BlockPos) posField.get(mode);
