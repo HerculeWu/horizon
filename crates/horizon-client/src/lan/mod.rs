@@ -1607,6 +1607,57 @@ pub fn port_available(port: u16) -> bool {
     TcpListener::bind((bind_host(), port)).is_ok()
 }
 
+/// `WorldOptionsScreen.tryParsePort`: a blank box takes a fresh
+/// `HttpUtil.getAvailablePort`, a number in range takes itself when
+/// `HttpUtil.isPortAvailable` (or it is the port the screen opened
+/// sharing), anything else takes nothing.
+pub fn valid_port(
+    value: &str,
+    initial_port: u16,
+    available: impl Fn(u16) -> bool,
+    fresh: impl Fn() -> u16,
+) -> Option<u16> {
+    if value.trim().is_empty() {
+        return Some(fresh());
+    }
+    let port = value.parse::<u16>().ok().filter(|p| *p >= 1024)?;
+    if port == initial_port || available(port) {
+        Some(port)
+    } else {
+        None
+    }
+}
+
+/// `WorldOptionsScreen.tryParsePort`'s error text: an invalid value (not a
+/// number in `PORT_LOWER_BOUND..=PORT_HIGHER_BOUND`, `INVALID_PORT`), or a
+/// number another process holds (`PORT_UNAVAILABLE`).
+pub fn port_error(value: &str, available: impl Fn(u16) -> bool) -> Option<&'static str> {
+    if value.trim().is_empty() {
+        return None;
+    }
+    match value.parse::<u32>() {
+        Ok(port) if (1024..=65535).contains(&port) => {
+            if available(port as u16) {
+                None
+            } else {
+                Some("lanServer.port.unavailable")
+            }
+        }
+        _ => Some("lanServer.port.invalid"),
+    }
+}
+
+/// `WorldOptionsScreen.updatePortControlsState`'s `desired`: the port the
+/// screen opened sharing when it opened sharing and LAN is now wanted,
+/// otherwise empty.
+pub fn desired_port_value(lan_wanted: bool, opened_lan: bool, opened_port: u16) -> String {
+    if lan_wanted && opened_lan {
+        opened_port.to_string()
+    } else {
+        String::new()
+    }
+}
+
 fn available_port_on(bind: &str) -> u16 {
     available_port_from(TcpListener::bind((bind, 0)))
 }

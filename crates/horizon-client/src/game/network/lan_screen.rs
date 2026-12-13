@@ -14,6 +14,7 @@ use horizon_client::{
     ui::{self, EditBox},
     widgets::{self, Narratable, join_for_narration},
 };
+use horizon_client::lan::{desired_port_value, port_error, valid_port};
 use horizon_protocol::packets::play::{self, Serverbound as S};
 use winit::{event::KeyEvent, keyboard::PhysicalKey};
 
@@ -159,11 +160,7 @@ impl WorldOptions {
     /// and toggling LAN off unfocuses the box.
     fn update_port_controls(&mut self) {
         if self.port.editable != self.lan {
-            let desired = if self.lan && self.initial.lan {
-                self.initial.port.to_string()
-            } else {
-                String::new()
-            };
+            let desired = desired_port_value(self.lan, self.initial.lan, self.initial.port);
             if self.port.value != desired {
                 self.port.set_value(&desired);
             }
@@ -745,45 +742,6 @@ impl Restrictions {
     }
 }
 
-/// `tryParsePort`'s port: empty takes a fresh `HttpUtil.getAvailablePort`,
-/// a number in `PORT_LOWER_BOUND..=PORT_HIGHER_BOUND` takes itself when
-/// `HttpUtil.isPortAvailable` (or it is the port the screen opened
-/// sharing), anything else takes nothing.
-fn valid_port(
-    value: &str,
-    initial_port: u16,
-    available: impl Fn(u16) -> bool,
-    fresh: impl Fn() -> u16,
-) -> Option<u16> {
-    if value.is_empty() {
-        return Some(fresh());
-    }
-    let port = value.parse::<u16>().ok().filter(|p| *p >= 1024)?;
-    if port == initial_port || available(port) {
-        Some(port)
-    } else {
-        None
-    }
-}
-
-/// `WorldOptionsScreen.tryParsePort`'s error text: an invalid value (not a
-/// number in `PORT_LOWER_BOUND..=PORT_HIGHER_BOUND`, `INVALID_PORT`), or a
-/// number another process holds (`PORT_UNAVAILABLE`).
-fn port_error(value: &str, available: impl Fn(u16) -> bool) -> Option<&'static str> {
-    if value.is_empty() {
-        return None;
-    }
-    match value.parse::<u32>() {
-        Ok(port) if (1024..=65535).contains(&port) => {
-            if available(port as u16) {
-                None
-            } else {
-                Some("lanServer.port.unavailable")
-            }
-        }
-        _ => Some("lanServer.port.invalid"),
-    }
-}
 impl Game<'_> {
     pub(super) fn remote_world_options_permission(&mut self, permission: bool) {
         if let Some(o) = self.world_options.as_mut() {
@@ -2278,6 +2236,8 @@ mod tests {
         let free = |_: u16| true;
         let taken = |_: u16| false;
         assert_eq!(valid_port("", 0, taken, || 30000), Some(30000));
+        // Vanilla `tryParsePort` tests `isBlank`, so spaces alone are empty too.
+        assert_eq!(valid_port(" ", 0, taken, || 30000), Some(30000));
         assert_eq!(valid_port("30000", 0, free, || 30001), Some(30000));
         assert_eq!(valid_port("30000", 0, taken, || 30001), None);
         assert_eq!(valid_port("30000", 30000, taken, || 30001), Some(30000));
@@ -2288,6 +2248,7 @@ mod tests {
         assert_eq!(port_error("30000", free), None);
         assert_eq!(port_error("80", free), Some("lanServer.port.invalid"));
         assert_eq!(port_error("", taken), None);
+        assert_eq!(port_error(" ", taken), None);
     }
 
     /// Every switch carries vanilla's tooltip, and a greyed-out one the reason
