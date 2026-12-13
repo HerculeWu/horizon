@@ -2618,7 +2618,7 @@ def world_misc():
         cmd('/execute if block 10 213 0 minecraft:redstone_torch', expect_result=1),
         cmd('/execute if block 11 213 0 minecraft:redstone_wire[power=15]', expect_result=1),
         cmd('/execute if block 12 213 0 minecraft:air', expect_result=1),
-        cmd('/execute if entity @e[type=minecraft:tnt,x=12,y=213,z=0,distance=2.0,limit=1]', expect_result=1),
+        cmd('/execute if entity @e[type=minecraft:tnt,x=12,y=213,z=0,distance=..2.0,limit=1]', expect_result=1),
         *setup('/kill @e[type=minecraft:tnt]',
                '/fill 0 212 0 2 213 0 minecraft:air',
                '/fill 10 212 0 12 213 0 minecraft:air'),
