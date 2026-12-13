@@ -1043,6 +1043,9 @@ impl Game<'_> {
         }
         let lerp = |a: f64, b: f64| a + f64::from(alpha) * (b - a);
         let lerpf = |a: f32, b: f32| a + alpha * (b - a);
+        // Read once for the whole pass, not once per mob.
+        let singleplayer_server = self.has_singleplayer_server();
+        let show_local_server = show_local_server_entity_hitboxes();
         for m in self.mobs.iter() {
             if m.removed || m.is_invisible() {
                 continue;
@@ -1085,8 +1088,8 @@ impl Game<'_> {
                 view,
                 [m.velocity.x, m.velocity.y, m.velocity.z],
                 vehicle_slab,
-                self.has_singleplayer_server(),
-                show_local_server_entity_hitboxes(),
+                singleplayer_server,
+                show_local_server,
             ) {
                 g.show_hitboxes(&hitbox_view);
             }
