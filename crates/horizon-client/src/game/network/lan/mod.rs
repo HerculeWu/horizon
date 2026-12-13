@@ -5245,10 +5245,22 @@ mod tests {
     /// `PlayerList.placeNewPlayer` on an integrated server: the joined
     /// guest is added to the nameToIdCache (and `usercache.json` saved),
     /// and a guest the cache knew under another name is announced to the
-    /// guests already in as renamed.
+    /// guests already in as renamed. The cache is the one
+    /// `integrated_open` loads and `stop_integrated` clears, so the test
+    /// goes through those helpers; `USER_CACHE` is process-wide, and an
+    /// integrated server started or stopped by another test in this
+    /// binary would replace or clear it under this fixture, so it runs
+    /// alone in a fresh process.
     #[test]
     #[ignore = "daily"]
     fn a_lan_join_fills_the_user_cache() {
+        if crate::game::native_entity_refs::tests::run_fresh_cases(
+            "game::lan::tests::a_lan_join_fills_the_user_cache",
+            "HORIZON_LAN_USER_CACHE_JOIN",
+            &["join"],
+        ) {
+            return;
+        }
         use horizon_client::lan::hub::HostEvent;
         use horizon_client::lan::{Joined, Out, PlayerSender, guest::Guest};
         use horizon_protocol::packets::{configuration::ClientInformation, play};
@@ -5270,9 +5282,12 @@ mod tests {
                 r#"[{"uuid":"00000000-0000-0000-0000-000000003039","name":"OldName","expiresOn":"2099-01-01 00:00:00 +0000"}]"#,
             )
             .unwrap();
-            let (cache, warnings) = horizon_server_files::user_cache::UserCache::load(&file);
-            assert!(warnings.is_empty(), "{warnings:?}");
-            crate::game::dedicated::install_user_cache(cache);
+            // `integrated_open`'s load: the game directory's cache, installed.
+            crate::game::dedicated::load_integrated_user_cache(&dir);
+            assert_eq!(
+                crate::game::dedicated::cached_user_by_id(12345).map(|u| u.name),
+                Some("OldName".to_owned())
+            );
 
             let (tx12, rx12) = mpsc::channel();
             let (tx20, _rx20) = mpsc::channel();
@@ -5335,7 +5350,9 @@ mod tests {
                 "{heard:?}"
             );
 
+            // `stop_integrated`'s clear: the cache goes with the server.
             crate::game::dedicated::clear_user_cache();
+            assert!(crate::game::dedicated::cached_user_by_id(12345).is_none());
             let _ = std::fs::remove_dir_all(&dir);
         });
     }
