@@ -162,7 +162,7 @@ pub(crate) fn discover_folder_with(
             .file_name()
             .is_some_and(|n| n.to_string_lossy().ends_with(".zip"))
             && let Ok(z) = Zip::open(&path)
-            && z.contains("pack.mcmeta")
+            && zip_metadata_present(&z)
         {
             ResourceSource::opened_archive(z)
         } else {
@@ -211,6 +211,23 @@ fn folder_metadata_present(path: &Path) -> bool {
     else {
         return false;
     };
+    metadata_present(&meta)
+}
+/// The zip branch's [`folder_metadata_present`]: `Pack.readPackMetadata`
+/// reads a zip pack's metadata the same way, so a `pack.mcmeta` that does
+/// not parse (or has no description) drops the pack instead of loading it
+/// with the metadata defaulted away.
+fn zip_metadata_present(zip: &Zip) -> bool {
+    let Some(meta) = zip
+        .read("pack.mcmeta")
+        .ok()
+        .and_then(|bytes| crate::packs::parse_meta(&bytes))
+    else {
+        return false;
+    };
+    metadata_present(&meta)
+}
+fn metadata_present(meta: &serde_json::Value) -> bool {
     meta.as_object()
         .and_then(|root| root.get("pack"))
         .and_then(serde_json::Value::as_object)
@@ -3009,7 +3026,11 @@ mod tests {
         let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join("old.zip")).unwrap());
         zip.start_file("pack.mcmeta", zip::write::SimpleFileOptions::default())
             .unwrap();
-        std::io::Write::write_all(&mut zip, br#"{"pack":{"pack_format":48}}"#).unwrap();
+        std::io::Write::write_all(
+            &mut zip,
+            br#"{"pack":{"description":"fixture","pack_format":48}}"#,
+        )
+        .unwrap();
         zip.finish().unwrap();
         let infos = screen_packs(&dir, &root);
         let ids: Vec<&str> = infos.iter().map(|p| p.id.as_str()).collect();
@@ -3029,6 +3050,42 @@ mod tests {
         let packs = discover(&world);
         let ids: Vec<&str> = packs.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, ["file/fns", "file/off", "file/old.zip"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `Pack.readMetaAndCreate` reads a zip pack's metadata as a folder
+    /// pack's: a zip whose `pack.mcmeta` does not parse, or parses without
+    /// a description, is dropped rather than loaded with the metadata
+    /// defaulted away, while a sound zip loads beside a sound folder.
+    #[test]
+    fn a_zip_pack_with_unreadable_metadata_is_dropped() {
+        let root =
+            std::env::temp_dir().join(format!("hz-datapack-zip-metadata-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let zip_pack = |name: &str, meta: &[u8]| {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(root.join(name)).unwrap());
+            zip.start_file("pack.mcmeta", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::Write::write_all(&mut zip, meta).unwrap();
+            zip.finish().unwrap();
+        };
+        zip_pack("corrupt.zip", b"{");
+        zip_pack("nodescription.zip", br#"{"pack":{"pack_format":48}}"#);
+        zip_pack(
+            "sound.zip",
+            br#"{"pack":{"description":"fixture","pack_format":48}}"#,
+        );
+        let folder = root.join("folderpack");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("pack.mcmeta"),
+            r#"{"pack":{"description":"fixture"}}"#,
+        )
+        .unwrap();
+        let packs = discover_folder(&root);
+        let ids: Vec<&str> = packs.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["file/folderpack", "file/sound.zip"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
