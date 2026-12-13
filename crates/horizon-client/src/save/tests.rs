@@ -5409,3 +5409,81 @@ fn far_terrain_reads_a_real_bobby_cache() {
         let _ = fs::remove_dir_all(&own);
     }
 }
+
+/// A world whose one pack `broken` carries `dimension_json` as its
+/// `minecraft:broken` stem, under the given saved pack selection.
+fn optimize_fixture(
+    enabled: &[&str],
+    disabled: &[&str],
+    dimension_json: &str,
+) -> (tempfile::TempDir, std::path::PathBuf) {
+    use horizon_core::nbt::Tag;
+    let dir = tempfile::tempdir().unwrap();
+    let world = dir.path().join("world");
+    let ids = |v: &[&str]| {
+        Tag::List(
+            v.iter()
+                .map(|s| Tag::String((*s).into()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    super::write_dat(
+        &world.join("level.dat"),
+        Tag::compound([(
+            "Data",
+            Tag::compound([
+                ("LevelName", Tag::String("W".into())),
+                ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+                ("WorldGenSettings", Tag::compound([("seed", Tag::Long(1))])),
+                (
+                    "DataPacks",
+                    Tag::compound([("Enabled", ids(enabled)), ("Disabled", ids(disabled))]),
+                ),
+            ]),
+        )]),
+    )
+    .unwrap();
+    let pack = world.join("datapacks/broken");
+    std::fs::create_dir_all(pack.join("data/minecraft/dimension")).unwrap();
+    std::fs::write(
+        pack.join("pack.mcmeta"),
+        format!(
+            r#"{{"pack":{{"pack_format":{},"description":"broken"}}}}"#,
+            horizon_core::version::DATA_PACK_FORMAT.0
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        pack.join("data/minecraft/dimension/broken.json"),
+        dimension_json,
+    )
+    .unwrap();
+    (dir, world)
+}
+
+#[test]
+fn optimize_load_rejects_a_broken_enabled_dimension_stem() {
+    let (_dir, world) = optimize_fixture(&["file/broken"], &[], "{ not json");
+    let resources = tempfile::tempdir().unwrap();
+    let why = super::optimize_datapack_load(&world, resources.path()).unwrap_err();
+    assert!(why.contains("file/broken"), "{why}");
+    assert!(why.contains("broken.json"), "{why}");
+}
+
+#[test]
+fn optimize_load_ignores_a_broken_disabled_dimension_stem() {
+    let (_dir, world) = optimize_fixture(&[], &["file/broken"], "{ not json");
+    let resources = tempfile::tempdir().unwrap();
+    assert!(super::optimize_datapack_load(&world, resources.path()).is_ok());
+}
+
+#[test]
+fn optimize_load_accepts_a_sound_enabled_dimension_stem() {
+    let (_dir, world) = optimize_fixture(
+        &["file/broken"],
+        &[],
+        r#"{"generator":{"type":"minecraft:debug"}}"#,
+    );
+    let resources = tempfile::tempdir().unwrap();
+    assert!(super::optimize_datapack_load(&world, resources.path()).is_ok());
+}

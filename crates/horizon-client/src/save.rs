@@ -561,6 +561,59 @@ fn datapack_dimensions(world: &Path) -> Vec<(String, Tag)> {
         .map(|(id, json)| (id, json_tag(&json)))
         .collect()
 }
+/// `OptimizeWorldScreen.create`'s pack repository and stem load: the world's
+/// enabled packs (the world's folder packs and the resources' feature packs,
+/// per its saved selection) and the topmost pack's dimension stem per id
+/// (`data/<namespace>/dimension/<path>.json`), as the stem load parses them.
+/// A stem that does not parse as a JSON object is the broken data pack the
+/// load throws on; a disabled pack's stems never load, and a good file in a
+/// higher pack stands in for a broken one below it. The error names the pack
+/// and file.
+pub fn optimize_datapack_load(world: &Path, resources: &Path) -> std::result::Result<(), String> {
+    let packs = crate::datapack::discover_with_features(world, resources);
+    let enabled_features = Level::read(world)
+        .map(|l| l.enabled_features)
+        .unwrap_or_default();
+    let saved = data_pack_selection(world);
+    let enabled = crate::datapack::enabled_ids(saved.as_ref(), &packs, &enabled_features);
+    // The topmost enabled pack's file per stem id, as the registry load sees it.
+    let mut stems: std::collections::BTreeMap<String, (&crate::datapack::DataPack, String)> =
+        std::collections::BTreeMap::new();
+    for pack in packs.iter().filter(|p| enabled.contains(&p.id)) {
+        for file in pack.list_kinds(&["dimension"]) {
+            let Some(rest) = file.strip_prefix("data/") else {
+                continue;
+            };
+            let Some((namespace, rest)) = rest.split_once('/') else {
+                continue;
+            };
+            let Some(path) = rest
+                .strip_prefix("dimension/")
+                .and_then(|p| p.strip_suffix(".json"))
+            else {
+                continue;
+            };
+            let id = format!("{namespace}:{path}");
+            if !horizon_core::level_id::valid_level_id(&id) {
+                continue;
+            }
+            stems.insert(id, (pack, file));
+        }
+    }
+    for (id, (pack, file)) in stems {
+        let parses = pack
+            .read(&file)
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .is_some_and(|v| v.is_object());
+        if !parses {
+            return Err(format!(
+                "{}: {file} is not a readable dimension stem for {id}",
+                pack.id
+            ));
+        }
+    }
+    Ok(())
+}
 /// `data.worldGenSettingsLifecycle() != Lifecycle.stable()` (`WorldDimensions.bake`): the known
 /// dimensions (the saved ones and the enabled data packs', a pack's replacing the saved one of
 /// its id) lack one of the three builtin ones, or have one that is not the vanilla one.
