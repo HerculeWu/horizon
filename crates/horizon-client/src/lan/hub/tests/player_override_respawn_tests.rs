@@ -113,7 +113,9 @@ fn a_respawn_keeps_a_players_own_weather_and_time_only_in_the_same_level() {
 /// (can have weather and rain level above 0.2), not by the raining flag:
 /// a flag already set with the level still fading in (0.1), and a
 /// weatherless level (no sky light) at full level, both send no rain
-/// events, while the same flag at full level in the overworld sends them.
+/// events, while the same flag at full level in the overworld sends them,
+/// as does the fade-out direction (flag off, level still above 0.2);
+/// exactly 0.2 sends nothing.
 #[test]
 fn a_joiner_is_told_the_rain_by_the_level_not_the_flag() {
     let (mut hub, rx) = hub_with_a_guest();
@@ -179,4 +181,21 @@ fn a_joiner_is_told_the_rain_by_the_level_not_the_flag() {
     );
     assert!(weather.contains(&(game_event::RAIN_LEVEL, 1.0)));
     assert!(weather.contains(&(game_event::THUNDER_LEVEL, 1.0)));
+    // The other fade direction: the flag is already off, the level is
+    // still above 0.2 on its way down, so the joiner is still told rain.
+    ctx.world.weather.raining = false;
+    ctx.world.weather.rain_level = (0.51, 0.5);
+    ctx.world.weather.thunder_level = (0.0, 0.0);
+    hub.respawn(0, [0.5, 64.0, 0.5], None, &ctx);
+    let (weather, _) = sent(&rx);
+    assert!(
+        weather.contains(&(game_event::START_RAINING, 0.0)),
+        "fading out: {weather:?}"
+    );
+    assert!(weather.contains(&(game_event::RAIN_LEVEL, 0.5)));
+    // At exactly 0.2 the strict `> 0.2` gate sends nothing.
+    ctx.world.weather.rain_level = (0.21, 0.2);
+    hub.respawn(0, [0.5, 64.0, 0.5], None, &ctx);
+    let (weather, _) = sent(&rx);
+    assert!(no_rain_events(&weather), "at threshold: {weather:?}");
 }
