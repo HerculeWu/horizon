@@ -437,6 +437,63 @@ fn a_dig_above_the_build_limit_is_sent_back() {
     );
 }
 
+/// `handleBlockBreakAction` tests reach before the build limit: an ABORT
+/// above the limit from out of reach still ends the dig in progress and is
+/// sent no correction (the in-reach correction is the test above).
+#[test]
+#[ignore = "daily"]
+fn an_abort_above_the_build_limit_from_out_of_reach_ends_the_dig_without_a_correction() {
+    with_dig_game(
+        "above-build-limit-out-of-reach",
+        &[([0.5, 100.0, 0.5], "minecraft:overworld")],
+        |game, receivers, pos, _stone| {
+            let above = [pos[0], game.world.shape.max_y(), pos[2]];
+            let action = |action, at| {
+                S::PlayerAction(play::PlayerAction {
+                    action,
+                    pos: at,
+                    direction: 1,
+                    sequence: 0,
+                })
+            };
+            set_game_ticks(game, 100);
+            // Out of reach above the limit: no correction, no dig.
+            game.lan_guest_packet(1, action(0, above));
+            assert!(
+                block_updates(&receivers[0]).is_empty(),
+                "an out-of-reach START above the build limit is not corrected"
+            );
+            // A dig in reach, then an ABORT above the limit from out of it:
+            // the dig ends and no correction is sent.
+            game.lan_guest_packet(1, action(0, pos));
+            let _ = block_updates(&receivers[0]);
+            assert!(
+                game.lan
+                    .as_ref()
+                    .unwrap()
+                    .play
+                    .get(&1)
+                    .is_some_and(|p| p.digging.is_some()),
+                "the in-reach START began a dig"
+            );
+            game.lan_guest_packet(1, action(2, above));
+            assert!(
+                block_updates(&receivers[0]).is_empty(),
+                "an out-of-reach ABORT is not corrected"
+            );
+            assert!(
+                game.lan
+                    .as_ref()
+                    .unwrap()
+                    .play
+                    .get(&1)
+                    .is_none_or(|p| p.digging.is_none()),
+                "the out-of-reach ABORT ended the dig"
+            );
+        },
+    );
+}
+
 /// The packets a guest was sent. A crack packet must decode; other packets that don't are
 /// skipped.
 fn received(rx: &mpsc::Receiver<Out>) -> Vec<C> {

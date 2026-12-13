@@ -187,16 +187,18 @@ impl Game<'_> {
                         return;
                     };
                     host.hub.ack(conn, a.sequence);
-                    // Above the build limit `handleBlockBreakAction` fails at
-                    // once, sending the block back: no dig starts.
+                    if !host.hub.guests.update(gi, |g| g.may_reach_block(a.pos)) {
+                        return;
+                    }
+                    // Past the reach check, above the build limit
+                    // `handleBlockBreakAction` fails, sending the block back:
+                    // no dig starts (before the spectator and restricted
+                    // returns below).
                     if a.pos[1] > self.world.shape.max_y() - 1 {
                         host.hub.send_block_correction(conn, &self.world, a.pos);
                         return;
                     }
                     if spectator {
-                        return;
-                    }
-                    if !host.hub.guests.update(gi, |g| g.may_reach_block(a.pos)) {
                         return;
                     }
                     // ServerPlayerGameMode.handleBlockBreakAction: no dig starts
@@ -311,11 +313,11 @@ impl Game<'_> {
                         return;
                     };
                     host.hub.ack(conn, a.sequence);
-                    if a.pos[1] > self.world.shape.max_y() - 1 {
-                        host.hub.send_block_correction(conn, &self.world, a.pos);
+                    if !host.hub.guests.update(gi, |g| g.may_reach_block(a.pos)) {
                         return;
                     }
-                    if !host.hub.guests.update(gi, |g| g.may_reach_block(a.pos)) {
+                    if a.pos[1] > self.world.shape.max_y() - 1 {
+                        host.hub.send_block_correction(conn, &self.world, a.pos);
                         return;
                     }
                     let face = crate::game::hit::direction(i32::from(a.direction));
@@ -330,16 +332,16 @@ impl Game<'_> {
                         return;
                     };
                     host.hub.ack(conn, a.sequence);
-                    if a.pos[1] > self.world.shape.max_y() - 1 {
-                        host.hub.send_block_correction(conn, &self.world, a.pos);
-                        return;
-                    }
                     if !host.hub.guests.update(gi, |g| g.may_reach_block(a.pos)) {
                         // Too far (handleBlockBreakAction's "too far"): the ack has the client
                         // undo its prediction, and only the dig drops — `destroy_pos` and the
                         // ticks since its START stay, so a STOP for the same block after the
                         // guest comes back into reach counts them (arismoko/horizon#4124).
                         host.play.entry(conn).or_default().dig_ended();
+                        return;
+                    }
+                    if a.pos[1] > self.world.shape.max_y() - 1 {
+                        host.hub.send_block_correction(conn, &self.world, a.pos);
                         return;
                     }
                     self.guest_stop_digging(conn, a.pos);
@@ -349,14 +351,18 @@ impl Game<'_> {
                         return;
                     };
                     host.hub.ack(conn, a.sequence);
-                    if a.pos[1] > self.world.shape.max_y() - 1 {
+                    // handleBlockBreakAction tests reach first: an ABORT from
+                    // out of reach ("too far") still ends a dig in progress
+                    // (isDestroyingBlock) and gets no correction; only an
+                    // in-reach ABORT above the build limit is sent the block
+                    // back, and its dig is left running.
+                    let digging = host.play.get(&conn).is_some_and(|p| p.digging.is_some());
+                    let in_reach = host.hub.guests.update(gi, |g| g.may_reach_block(a.pos));
+                    if in_reach && a.pos[1] > self.world.shape.max_y() - 1 {
                         host.hub.send_block_correction(conn, &self.world, a.pos);
                         return;
                     }
-                    // handleBlockBreakAction: from out of reach ("too far") an ABORT still ends
-                    // a dig in progress (isDestroyingBlock), and does nothing else.
-                    let digging = host.play.get(&conn).is_some_and(|p| p.digging.is_some());
-                    if !digging && !host.hub.guests.update(gi, |g| g.may_reach_block(a.pos)) {
+                    if !digging && !in_reach {
                         return;
                     }
                     // ServerPlayerGameMode.abortDestroyBlock clears the dig and the crack, and
