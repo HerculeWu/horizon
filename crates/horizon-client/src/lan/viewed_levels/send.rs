@@ -39,7 +39,7 @@ impl Clock {
         Self {
             day: hub.overworld_day.unwrap_or(world.day_time),
             rate,
-            level: (hub.level_clock.as_ref()).map(|&(_, rate)| (world.day_time, rate)),
+            level: (hub.level_clock.as_ref()).map(|&(_, rate, _)| (world.day_time, rate)),
         }
     }
 

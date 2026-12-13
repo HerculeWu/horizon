@@ -484,8 +484,13 @@ pub struct Hub {
     /// The Overworld clock's total while `World.day_time` follows another clock (the level in
     /// place has its own); None while it follows the Overworld's.
     pub overworld_day: Option<i64>,
-    /// The clock `World.day_time` follows when it is not the Overworld's, with its rate.
-    pub level_clock: Option<(String, f32)>,
+    /// The clock `World.day_time` follows when it is not the Overworld's, with its rate
+    /// and partial tick (`ServerClockInstance.packNetworkState`).
+    pub level_clock: Option<(String, f32, f32)>,
+    /// The Overworld clock instance's partial tick, as told to guests.
+    pub overworld_partial: f32,
+    /// The End clock instance's partial tick, told for the other clocks.
+    pub end_partial: f32,
     ticking: (f32, bool),
     /// The `tick_steps` count last broadcast.
     stepping: u32,
@@ -906,6 +911,8 @@ impl Hub {
             last_level_clock: (i64::MIN, 0.0),
             overworld_day: None,
             level_clock: None,
+            overworld_partial: 0.0,
+            end_partial: 0.0,
             ticking: (20.0, false),
             stepping: 0,
             ops: Default::default(),
@@ -2653,10 +2660,13 @@ impl Hub {
             .sync
             .id("minecraft:world_clock", "minecraft:overworld")
             .unwrap_or(0);
-        let level_clock = self
-            .level_clock
-            .as_ref()
-            .and_then(|(name, rate)| Some((self.sync.id("minecraft:world_clock", name)?, *rate)));
+        let level_clock = self.level_clock.as_ref().and_then(|(name, rate, partial)| {
+            Some((
+                self.sync.id("minecraft:world_clock", name)?,
+                *rate,
+                *partial,
+            ))
+        });
         let mut clocks: Vec<_> = self
             .clock_ids
             .iter()
@@ -2665,22 +2675,23 @@ impl Hub {
                     play::ClockState {
                         clock: id,
                         total_ticks: self.overworld_day.unwrap_or(world.day_time),
-                        partial_tick: 0.0,
+                        partial_tick: self.overworld_partial,
                         rate,
                     }
-                } else if let Some((_, level_rate)) = level_clock.filter(|(clock, _)| *clock == id)
+                } else if let Some((_, level_rate, level_partial)) =
+                    level_clock.filter(|(clock, _, _)| *clock == id)
                 {
                     play::ClockState {
                         clock: id,
                         total_ticks: world.day_time,
-                        partial_tick: 0.0,
+                        partial_tick: level_partial,
                         rate: level_rate,
                     }
                 } else {
                     play::ClockState {
                         clock: id,
                         total_ticks: world.end_clock,
-                        partial_tick: 0.0,
+                        partial_tick: self.end_partial,
                         rate: if rate > 0.0 { 1.0 } else { 0.0 },
                     }
                 }
@@ -2688,7 +2699,7 @@ impl Hub {
             .collect();
         // `Player#setPlayerTime`: the clock this player's level follows is the mod's.
         if let Some((ticks, relative)) = time {
-            let visible = level_clock.map_or(overworld, |(clock, _)| clock);
+            let visible = level_clock.map_or(overworld, |(clock, _, _)| clock);
             if let Some(clock) = clocks.iter_mut().find(|c| c.clock == visible) {
                 if relative {
                     clock.total_ticks = clock.total_ticks.wrapping_add(ticks);
@@ -3252,7 +3263,7 @@ impl Hub {
                     clocks: vec![play::ClockState {
                         clock: overworld,
                         total_ticks: day,
-                        partial_tick: 0.0,
+                        partial_tick: self.overworld_partial,
                         rate,
                     }],
                 }),
@@ -3263,7 +3274,7 @@ impl Hub {
         // The same for the clock the level follows when it is not the Overworld's: a jump
         // (`time set` in the level) or a new rate reaches its players at once.
         match self.level_clock.clone() {
-            Some((name, level_rate)) => {
+            Some((name, level_rate, level_partial)) => {
                 let total = world.day_time;
                 let (last_total, last_rate) = self.last_level_clock;
                 let step = i64::from(level_rate.ceil() as i32).max(1);
@@ -3279,7 +3290,7 @@ impl Hub {
                             clocks: vec![play::ClockState {
                                 clock,
                                 total_ticks: total,
-                                partial_tick: 0.0,
+                                partial_tick: level_partial,
                                 rate: level_rate,
                             }],
                         }),
@@ -6786,6 +6797,73 @@ mod guest_lookup_and_sync_hidden_tests {
                 horizon_world::native_load_context::LoopSide::Server,
             ),
         )
+    }
+
+    /// `ServerClockInstance.packNetworkState`: the full sync packet carries each
+    /// clock instance's partial tick (and rate), not a 0 partial.
+    #[test]
+    fn time_packet_carries_each_clocks_partial_tick() {
+        let mut sync = data::SyncData::empty();
+        sync.dynamic.registries.insert(
+            "minecraft:world_clock".to_string(),
+            vec![
+                ("minecraft:overworld".to_string(), None),
+                ("minecraft:the_end".to_string(), None),
+                ("minecraft:test_clock".to_string(), None),
+            ],
+        );
+        let sync = Arc::new(sync);
+        let net = NetConfig {
+            announce: false,
+            listen: false,
+            ..NetConfig::loopback(0, "PartialTest".into(), 4)
+        };
+        let lan = Lan::start_with(sync.clone(), net).unwrap();
+        let encoder = ChunkEncoder::new(
+            [] as [(Arc<str>, bool); 0],
+            &horizon_protocol::registry::Builtin::default(),
+            &[],
+            &[],
+        );
+        let config = HubConfig {
+            default_game_mode: 0,
+            guest_commands: false,
+            force_game_mode: false,
+            hardcore: false,
+            view_distance: 4,
+            simulation_distance: 4,
+            dimension: "minecraft:overworld".into(),
+            allow_flight: false,
+            seed: 0,
+            max_players: 600,
+            integrated: false,
+            levels: Default::default(),
+            level_seeds: Default::default(),
+        };
+        let mut hub = Hub::new(
+            lan,
+            sync,
+            encoder,
+            config,
+            crate::test_resources::loop_context(
+                horizon_world::native_load_context::LoopSide::Server,
+            ),
+        );
+        hub.overworld_partial = 0.37;
+        hub.end_partial = 0.61;
+        hub.level_clock = Some(("minecraft:test_clock".to_string(), 2.0, 0.53));
+        let world = World::new(horizon_world::registry::BlockStateId(0), 0);
+        let C::SetTime(packet) = hub.time_packet(&world, 1.0) else {
+            panic!("a SetTime packet");
+        };
+        let by_id: std::collections::HashMap<i32, (f32, f32)> = packet
+            .clocks
+            .iter()
+            .map(|c| (c.clock, (c.partial_tick, c.rate)))
+            .collect();
+        assert_eq!(by_id[&0], (0.37, 1.0), "the overworld clock");
+        assert_eq!(by_id[&1], (0.61, 1.0), "the end clock");
+        assert_eq!(by_id[&2], (0.53, 2.0), "the level clock");
     }
 
     fn make_guest(conn: u32, uuid: u128, name: &str) -> (Guest, Receiver<Out>) {

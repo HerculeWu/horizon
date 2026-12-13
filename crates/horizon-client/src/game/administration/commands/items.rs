@@ -799,22 +799,34 @@ impl Game<'_> {
                 );
                 true
             }
-            Slot::Ender(i) => match self.ender_items.get_mut(*i) {
-                Some(slot) => {
-                    *slot = stack.clone();
-                    // An open ender chest menu shows a copy, which closing copies back
-                    // over `ender_items`: the write goes into the copy as well.
-                    if let Some(key) = self.ender_open
-                        && let Some(BlockEntity::Chest(items)) =
-                            self.world.block_entities.get_mut(&key)
-                        && let Some(open) = items.get_mut(*i)
-                    {
-                        *open = stack;
+            Slot::Ender(i) => {
+                // `SimpleContainer.setItem`: the stack is limited to the
+                // container's max, `min(99, stack.getMaxStackSize())`
+                // (`Container.getMaxStackSize`), as the menu's put does.
+                let stack = stack.map(|mut s| {
+                    s.count = s
+                        .count
+                        .min(99)
+                        .min(horizon_client::menu::item_max_stack(None, self.items(), &s));
+                    s
+                });
+                match self.ender_items.get_mut(*i) {
+                    Some(slot) => {
+                        *slot = stack.clone();
+                        // An open ender chest menu shows a copy, which closing copies back
+                        // over `ender_items`: the write goes into the copy as well.
+                        if let Some(key) = self.ender_open
+                            && let Some(BlockEntity::Chest(items)) =
+                                self.world.block_entities.get_mut(&key)
+                            && let Some(open) = items.get_mut(*i)
+                        {
+                            *open = stack;
+                        }
+                        true
                     }
-                    true
+                    None => false,
                 }
-                None => false,
-            },
+            }
             Slot::Mob(id, key) => {
                 let Some(index) = self.mobs.iter().position(|m| m.id == *id) else {
                     return false;
