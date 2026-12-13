@@ -395,6 +395,48 @@ fn a_dig_cracks_off_the_face_the_client_turned_to() {
     );
 }
 
+/// `ServerPlayerGameMode.handleBlockBreakAction` fails a dig above the build
+/// limit before anything else, sending the block back (`sendBlockUpdated` with
+/// the current state): every destroy action from above the limit is corrected
+/// and starts, turns and ends no dig.
+#[test]
+#[ignore = "daily"]
+fn a_dig_above_the_build_limit_is_sent_back() {
+    with_dig_game(
+        "above-build-limit",
+        &[([0.5, 320.0, 0.5], "minecraft:overworld")],
+        |game, receivers, pos, _stone| {
+            let above = [pos[0], game.world.shape.max_y(), pos[2]];
+            let action = |action, direction| {
+                S::PlayerAction(play::PlayerAction {
+                    action,
+                    pos: above,
+                    direction,
+                    sequence: 0,
+                })
+            };
+            set_game_ticks(game, 100);
+            for kind in [0, 1, 3, 2] {
+                game.lan_guest_packet(1, action(kind, 1));
+                assert_eq!(
+                    block_updates(&receivers[0]),
+                    vec![above],
+                    "destroy action {kind} above the build limit"
+                );
+                assert!(
+                    game.lan
+                        .as_ref()
+                        .unwrap()
+                        .play
+                        .get(&1)
+                        .is_none_or(|p| p.digging.is_none()),
+                    "destroy action {kind} above the build limit starts no dig"
+                );
+            }
+        },
+    );
+}
+
 /// The packets a guest was sent. A crack packet must decode; other packets that don't are
 /// skipped.
 fn received(rx: &mpsc::Receiver<Out>) -> Vec<C> {

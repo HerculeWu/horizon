@@ -247,6 +247,7 @@ fn walk(game: &mut Game<'_>, conn: u32, delta: [f64; 3], on_ground: bool) {
             from: g.previous_position,
             to: g.position,
             on_ground,
+            horizontal_collision: false,
             rests_on_ground: false,
             boundary: None,
         });

@@ -187,6 +187,12 @@ impl Game<'_> {
                         return;
                     };
                     host.hub.ack(conn, a.sequence);
+                    // Above the build limit `handleBlockBreakAction` fails at
+                    // once, sending the block back: no dig starts.
+                    if a.pos[1] > self.world.shape.max_y() - 1 {
+                        host.hub.send_block_correction(conn, &self.world, a.pos);
+                        return;
+                    }
                     if spectator {
                         return;
                     }
@@ -305,6 +311,10 @@ impl Game<'_> {
                         return;
                     };
                     host.hub.ack(conn, a.sequence);
+                    if a.pos[1] > self.world.shape.max_y() - 1 {
+                        host.hub.send_block_correction(conn, &self.world, a.pos);
+                        return;
+                    }
                     if !host.hub.guests.update(gi, |g| g.may_reach_block(a.pos)) {
                         return;
                     }
@@ -320,6 +330,10 @@ impl Game<'_> {
                         return;
                     };
                     host.hub.ack(conn, a.sequence);
+                    if a.pos[1] > self.world.shape.max_y() - 1 {
+                        host.hub.send_block_correction(conn, &self.world, a.pos);
+                        return;
+                    }
                     if !host.hub.guests.update(gi, |g| g.may_reach_block(a.pos)) {
                         // Too far (handleBlockBreakAction's "too far"): the ack has the client
                         // undo its prediction, and only the dig drops — `destroy_pos` and the
@@ -335,6 +349,10 @@ impl Game<'_> {
                         return;
                     };
                     host.hub.ack(conn, a.sequence);
+                    if a.pos[1] > self.world.shape.max_y() - 1 {
+                        host.hub.send_block_correction(conn, &self.world, a.pos);
+                        return;
+                    }
                     // handleBlockBreakAction: from out of reach ("too far") an ABORT still ends
                     // a dig in progress (isDestroyingBlock), and does nothing else.
                     let digging = host.play.get(&conn).is_some_and(|p| p.digging.is_some());
