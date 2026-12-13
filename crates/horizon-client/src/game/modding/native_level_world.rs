@@ -94,7 +94,7 @@ impl LevelAccess for RainView<'_> {
 impl Game<'_> {
     /// The attribute stack a level reads (`Level.environmentAttributes`): its environment, its
     /// rain and thunder levels and its day clock's time.
-    fn level_environment_in(
+    pub(in crate::game) fn level_environment_in(
         &self,
         world: &World,
         dimension: Dim,
@@ -281,7 +281,7 @@ impl Game<'_> {
                 dimension,
                 at,
                 self.named_clock_time("minecraft:overworld"),
-                self.moon_brightness_at(world, dimension, at),
+                self.moon_brightness_at(world, Dim::from_id(level.dimension_id()), at),
             )
             .into(),
         )

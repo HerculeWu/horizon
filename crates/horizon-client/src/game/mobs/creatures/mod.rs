@@ -1278,18 +1278,21 @@ impl Game<'_> {
             dimension,
             at,
             self.named_clock_time("minecraft:overworld"),
-            self.moon_brightness_at(&self.world, dimension, at),
+            self.moon_brightness_at(&self.world, self.dim, at),
         )
     }
-    /// `ServerLevel.getMoonBrightness(at)` in `world` of `dimension`: the
+    /// `ServerLevel.getMoonBrightness(at)` in `world` of the level `dimension`: the
     /// `visual/moon_phase` environment attribute sampled at `at` (a timeline
     /// track reads the clock it names, a biome layer the biome stored there),
     /// through `MOON_BRIGHTNESS_PER_PHASE`. None where the chunk at `at` is
-    /// not loaded, matching the difficulty's own gate.
+    /// not loaded, matching the difficulty's own gate. The environment is the
+    /// level's own (a custom level's registered one, not the Overworld's for
+    /// want of a dimension-type table) and the biome is read through the
+    /// world's biome table, whose ids the chunks store.
     pub(in crate::game) fn moon_brightness_at(
         &self,
         world: &horizon_client::world::World,
-        dimension: &horizon_world::dimension_type::DimensionFacts,
+        dimension: Dim,
         at: [f64; 3],
     ) -> Option<f32> {
         use horizon_world::dimension_type::MOON_BRIGHTNESS_PER_PHASE;
@@ -1300,8 +1303,8 @@ impl Game<'_> {
             at[2].floor() as i32,
         );
         let chunk = world.chunks.get(&(x >> 4, z >> 4))?;
-        let info = self.res.biomes().get(chunk.biome(x, y, z));
-        let environment = self.res.environment_of(&dimension.id);
+        let info = world_biomes!(self).get(chunk.biome(x, y, z));
+        let (environment, _, _) = self.level_environment_in(world, dimension);
         let attributes = environment.biome(&info.name).unwrap_or(&info.attributes);
         let weather = if std::ptr::eq(world, &self.world) {
             self.weather_levels(1.0)
