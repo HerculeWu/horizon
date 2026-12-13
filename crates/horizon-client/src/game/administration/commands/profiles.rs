@@ -165,14 +165,8 @@ impl Game<'_> {
         match self.command_source {
             Some(source) => match source.entity {
                 Some(entity) => self.target_plain_name(entity),
-                None => source
-                    .block
-                    .and_then(|pos| match self.world.block_entities.get(&pos) {
-                        Some(horizon_client::containers::BlockEntity::CommandBlock(block)) => {
-                            Some(block.name())
-                        }
-                        _ => None,
-                    })
+                None => self
+                    .source_block_name(&source)
                     .or_else(|| {
                         source.cart.and_then(|id| {
                             self.carts
