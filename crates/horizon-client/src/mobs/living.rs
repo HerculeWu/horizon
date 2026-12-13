@@ -860,7 +860,7 @@ impl Mob {
         self.on_ground = self.vertical_collision_below;
         // Entity.setOnGroundWithMovement's checkSupportingBlock, before
         // checkFallDamage reads the landing block (getOnPosLegacy).
-        self.supporting = self.supporting_block(w, Some(moved));
+        self.check_supporting_block(w, Some(moved));
         // Strider.checkFallDamage: lava breaks any fall, and the fluid state
         // waits for the next baseTick; Bat and Bee.checkFallDamage do nothing.
         if self.kind.flags.lava_walker && self.fluids.in_lava {
@@ -1006,7 +1006,7 @@ impl Mob {
         events: &mut Vec<MobEvent>,
     ) {
         self.on_ground = on_ground;
-        self.supporting = self.supporting_block(w, Some(delta));
+        self.check_supporting_block(w, Some(delta));
         self.species_check_fall_damage(w, level, delta, events);
     }
     /// `Entity.move(PLAYER, delta)` in `handleMoveVehicle` for a mount its
@@ -1032,7 +1032,7 @@ impl Mob {
         if delta.y.abs() > 0.0 {
             // verticalCollisionBelow, then checkSupportingBlock.
             self.on_ground = delta.y != movement.y && delta.y < 0.0;
-            self.supporting = self.supporting_block(w, Some(movement));
+            self.check_supporting_block(w, Some(movement));
         }
         self.movement_emission(w, movement, events);
         self.position = before;
@@ -1329,18 +1329,27 @@ impl Mob {
         );
         Some((area, self.position))
     }
-    /// `Entity.checkSupportingBlock` after a move: on the ground, the block
-    /// under the feet (`mainSupportingBlockPos`), looked for again where
-    /// the mob came from if none is under it now. A `None` movement is
-    /// `setOnGround`'s null argument: no second look.
-    fn supporting_block(&self, w: &MobWorld, movement: Option<Vec3>) -> Option<[i32; 3]> {
-        let (area, from) = self.supporting_query()?;
-        if let Some(found) = w.supporting_block(area, from) {
-            return Some(found);
+    /// `Entity.checkSupportingBlock`: on the ground, the block under the
+    /// feet (`mainSupportingBlockPos`) becomes the found one when one is
+    /// found or `onGroundNoBlocks` was already set, else it is looked for
+    /// again where the mob came from (the movement retry, skipped for
+    /// `setOnGround`'s null argument, which keeps the old block on a miss).
+    /// Off the ground both fields clear.
+    fn check_supporting_block(&mut self, w: &MobWorld, movement: Option<Vec3>) {
+        let Some((area, from)) = self.supporting_query() else {
+            self.on_ground_no_blocks = false;
+            self.supporting = None;
+            return;
+        };
+        let mut found = w.supporting_block(area, from);
+        if found.is_some() || self.on_ground_no_blocks {
+            self.supporting = found;
+        } else if let Some(movement) = movement {
+            let back = Vec3::new(-movement.x, 0.0, -movement.z);
+            found = w.supporting_block(area.move_by(back), from);
+            self.supporting = found;
         }
-        let movement = movement?;
-        let back = Vec3::new(-movement.x, 0.0, -movement.z);
-        w.supporting_block(area.move_by(back), from)
+        self.on_ground_no_blocks = found.is_none();
     }
     /// `Entity.getBlockStateOnLegacy`'s position: 0.2 below the feet, or the
     /// supporting block.
