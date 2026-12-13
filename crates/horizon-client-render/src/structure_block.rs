@@ -364,8 +364,9 @@ impl StructureBlock {
 
 /// `Identifier.tryParse` (`tryBySeparator`): `namespace:path` with only
 /// legal characters, as its string form. An empty or missing namespace
-/// defaults to `minecraft`; the namespace `..` and an empty path are
-/// invalid (`isValidNamespace` / `isValidPath`).
+/// defaults to `minecraft`; the namespace `..` is invalid
+/// (`isValidNamespace`), while an empty path is valid (`isValidPath`
+/// loops over zero characters).
 pub fn parse_identifier(text: &str) -> Option<String> {
     let (namespace, path) = text.split_once(':').unwrap_or(("minecraft", text));
     let namespace = if namespace.is_empty() {
@@ -377,10 +378,9 @@ pub fn parse_identifier(text: &str) -> Option<String> {
         && namespace
             .chars()
             .all(|c| matches!(c, '_' | '-' | '.' | '0'..='9' | 'a'..='z'));
-    let path_ok = !path.is_empty()
-        && path
-            .chars()
-            .all(|c| matches!(c, '_' | '-' | '.' | '/' | '0'..='9' | 'a'..='z'));
+    let path_ok = path
+        .chars()
+        .all(|c| matches!(c, '_' | '-' | '.' | '/' | '0'..='9' | 'a'..='z'));
     (namespace_ok && path_ok).then(|| format!("{namespace}:{path}"))
 }
 
@@ -493,16 +493,17 @@ mod tests {
     fn identifiers_parse_like_try_parse() {
         assert_eq!(parse_identifier("a/b").as_deref(), Some("minecraft:a/b"));
         assert_eq!(parse_identifier("my:house").as_deref(), Some("my:house"));
-        // An empty namespace takes the default; `..` is no namespace, and
-        // an empty path (with or without a namespace) is invalid.
+        // An empty namespace takes the default; `..` is no namespace.
+        // An empty path is valid (`isValidPath` over zero characters), so
+        // `:`, `` and `ns:` parse with an empty path.
         assert_eq!(
             parse_identifier(":house").as_deref(),
             Some("minecraft:house")
         );
         assert_eq!(parse_identifier("..:house"), None);
-        assert_eq!(parse_identifier(":"), None);
-        assert_eq!(parse_identifier(""), None);
+        assert_eq!(parse_identifier(":").as_deref(), Some("minecraft:"));
+        assert_eq!(parse_identifier("").as_deref(), Some("minecraft:"));
         assert_eq!(parse_identifier("Bad"), None);
-        assert_eq!(parse_identifier("ns:"), None);
+        assert_eq!(parse_identifier("ns:").as_deref(), Some("ns:"));
     }
 }

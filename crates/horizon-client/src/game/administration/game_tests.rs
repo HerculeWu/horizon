@@ -275,10 +275,11 @@ impl Info {
     }
 }
 
-/// One `GameTestBatch`.
+/// One `GameTestBatch`: vanilla's `BatchKey(environment, dimension)`.
 pub(super) struct Batch {
     pub(super) index: i32,
     pub(super) environment: String,
+    pub(super) dim: Dim,
     pub(super) infos: Vec<Info>,
 }
 
@@ -333,33 +334,37 @@ struct Tracked {
     failed: bool,
 }
 
-/// `GameTestBatchFactory.fromGameTestInfo(size)`: one batch per environment
-/// (and dimension), `size` to a batch.
+/// `GameTestBatchFactory.fromGameTestInfo(size)`: batches keyed by
+/// `BatchKey(environment, dimension)`, `size` to a batch, so one batch
+/// never mixes dimensions (the environment activates in the batch's
+/// level).
 fn batch_infos(infos: Vec<Info>, size: usize) -> Vec<Batch> {
     let mut batches: Vec<Batch> = Vec::new();
-    let mut counts: Vec<(String, i32)> = Vec::new();
+    let mut counts: Vec<((String, Dim), i32)> = Vec::new();
     for info in infos {
         let env = info.def.environment.clone();
+        let dim = info.dim;
         let open = batches
             .iter_mut()
-            .find(|b| b.environment == env && b.infos.len() < size);
+            .find(|b| b.environment == env && b.dim == dim && b.infos.len() < size);
         if let Some(batch) = open {
             batch.infos.push(info);
             continue;
         }
-        let index = match counts.iter_mut().find(|(e, _)| *e == env) {
+        let index = match counts.iter_mut().find(|(k, _)| *k == (env.clone(), dim)) {
             Some((_, n)) => {
                 *n += 1;
                 *n
             }
             None => {
-                counts.push((env.clone(), 0));
+                counts.push(((env.clone(), dim), 0));
                 0
             }
         };
         batches.push(Batch {
             index,
             environment: env,
+            dim,
             infos: vec![info],
         });
     }
@@ -390,6 +395,7 @@ pub(super) fn verify_batches(infos: &[Info], mut next_id: impl FnMut() -> u32) -
             batches.push(Batch {
                 index: ordinal as i32,
                 environment: info.def.environment.clone(),
+                dim: info.dim,
                 infos: copies,
             });
         }
@@ -750,10 +756,12 @@ impl Game<'_> {
             return;
         };
         let mut infos = std::mem::take(&mut batch.infos);
-        let (environment, batch_number) = (batch.environment.clone(), batch.index);
-        // The batch's level: its tests' dimension (one batch, one
-        // dimension), for the environment's `withLevel` functions.
-        let batch_dim = infos.first().map(|i| i.dim).unwrap_or(self.dim);
+        let (environment, batch_number, batch_dim) =
+            (batch.environment.clone(), batch.index, batch.dim);
+        // The batch's level: its dimension (`BatchKey`), for the
+        // environment's `withLevel` functions. Batches never mix
+        // dimensions (`batch_infos` keys by (environment, dimension);
+        // verify batches are copies of one test).
         // createStructuresForBatch: `StructureSpawner.IN_PLACE`.
         let mut spawned = Vec::new();
         for mut info in infos.drain(..) {
