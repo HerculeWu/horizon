@@ -240,10 +240,7 @@ fn a_pack_added_enchantment_satisfies_has_tag() {
     )];
     let enchantments = load_enchantments("bee-has-tag-replaced", &files);
     assert!(enchantments.has_tag(&pick, "minecraft:prevents_bee_spawns_when_mining"));
-    assert!(!enchantments.has_tag(
-        &silk,
-        "minecraft:prevents_bee_spawns_when_mining"
-    ));
+    assert!(!enchantments.has_tag(&silk, "minecraft:prevents_bee_spawns_when_mining"));
 }
 
 #[test]
