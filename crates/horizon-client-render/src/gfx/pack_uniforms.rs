@@ -87,9 +87,15 @@ pub struct PackInputs {
     pub end_flash_direction: Vec3,
     /// The dimension type's `ambient_light` (`ambientLight`).
     pub ambient_light: f32,
+    /// The camera's dimension for a Horizon pack (`Frame.dimension`): 0 the Overworld, -1 the
+    /// Nether, 1 the End, 2 one a data pack or a mod adds.
+    pub dimension: i32,
     /// The player's cave mood, 0..1 (`BiomeAmbientSoundsHandler`'s moodiness):
     /// `playerMood` and `constantMood`.
     pub mood: f32,
+    /// `bossBattle`: which boss bar shows, 0 none, 1 custom, 2 the Ender Dragon,
+    /// 3 the Wither, 4 a raid.
+    pub boss_battle: i32,
     /// Under `HORIZON_STILL`, the world's ticks: the pack's clock (`frameTimeCounter`,
     /// `frameCounter`) instead of the wall clock and the frames drawn, and smoothed values
     /// (`wetness`, `eyeBrightnessSmooth`, `centerDepthSmooth`) at their targets.
@@ -414,6 +420,7 @@ pub const NAMES: &[&str] = &[
     "horizonWaterPatch31",
     "isElytraFlying",
     "cloudHeight",
+    "bossBattle",
 ];
 
 /// What programs that draw the game's geometry (gbuffers, shadow) read as `fogMode`,
@@ -503,17 +510,22 @@ pub fn tilt_matrix(tilt: f32) -> Mat4 {
 
 /// The world direction of the shadow light (7.1): the sun by day, the moon by night.
 pub fn shadow_light(frame: &Frame, shadow: &Shadow) -> Vec3 {
-    body(light_angle(frame), shadow.sun_path_rotation).normalize()
+    moon_light(frame, shadow, frame.sky.moon_angle)
 }
 
-/// The sky angle in degrees of the body that lights the frame: the sun by day, the moon by
-/// night.
-pub fn light_angle(frame: &Frame) -> f32 {
+/// `shadow_light` with the moon at `moon_angle` degrees (a native pack's `[sky] moon_period`).
+pub fn moon_light(frame: &Frame, shadow: &Shadow, moon_angle: f32) -> Vec3 {
+    body(light_angle(frame, moon_angle), shadow.sun_path_rotation).normalize()
+}
+
+/// The sky angle in degrees of the body that lights the frame: the sun by day, the moon (at
+/// `moon_angle`) by night.
+pub fn light_angle(frame: &Frame, moon_angle: f32) -> f32 {
     let sun_angle = (frame.sky.sun_angle / 360.0 + 0.25).rem_euclid(1.0);
     if sun_angle < 0.5 {
         frame.sky.sun_angle
     } else {
-        frame.sky.moon_angle
+        moon_angle
     }
 }
 
@@ -524,11 +536,12 @@ fn day_fraction(degrees: f32) -> f32 {
     (degrees + 90.0) % 360.0 / 360.0
 }
 
-/// The frame's [`WorldLook`](crate::render_slots::WorldLook) for `world_drawn`:
-/// `sun_path_rotation` is the shader pack's, a `shaders/` or a native one (`None`: no pack drew the frame).
-pub fn world_look(frame: &Frame, sun_path_rotation: Option<f32>) -> crate::render_slots::WorldLook {
-    let tilt = sun_path_rotation.unwrap_or(0.0);
+/// The frame's [`WorldLook`](crate::render_slots::WorldLook) for `world_drawn`: `pack` is the
+/// shader pack's sun path rotation and moon angle in degrees, a `shaders/` or a native one (a
+/// native pack's `[sky] moon_period` orbits its moon; `None`: no pack drew the frame).
+pub fn world_look(frame: &Frame, pack: Option<(f32, f32)>) -> crate::render_slots::WorldLook {
     let sky = &frame.sky;
+    let (tilt, moon) = pack.unwrap_or((0.0, sky.moon_angle));
     let (fog_color, fog) = super::fog_uniform(frame);
     let rgb1 = |c: [f32; 3]| [c[0], c[1], c[2], 1.0];
     crate::render_slots::WorldLook {
@@ -536,8 +549,8 @@ pub fn world_look(frame: &Frame, sun_path_rotation: Option<f32>) -> crate::rende
         fog_color,
         fog,
         sun_direction: body(sky.sun_angle, tilt).normalize(),
-        moon_direction: body(sky.moon_angle, tilt).normalize(),
-        light_direction: body(light_angle(frame), tilt).normalize(),
+        moon_direction: body(moon, tilt).normalize(),
+        light_direction: body(light_angle(frame, moon), tilt).normalize(),
         sun_angle: day_fraction(sky.sun_angle),
         sky_light_factor: sky.sky_light_factor,
         sky_light_color: sky.sky_light_color,
@@ -548,7 +561,7 @@ pub fn world_look(frame: &Frame, sun_path_rotation: Option<f32>) -> crate::rende
         underwater: frame.underwater,
         water_fog_color: frame.water_fog,
         night_vision: frame.night_vision,
-        shader_pack: sun_path_rotation.is_some(),
+        shader_pack: pack.is_some(),
     }
 }
 
@@ -1057,6 +1070,7 @@ impl FrameUniforms {
                 "heldBlockLightValue2" => Value::i(&[inputs.held_light[1]]),
                 "isElytraFlying" => Value::i(&[inputs.elytra_flying as i32]),
                 "cloudHeight" => Value::f(&[inputs.cloud_height]),
+                "bossBattle" => Value::i(&[inputs.boss_battle]),
                 "cloudTime" => Value::f(&[inputs.cloud_time]),
                 "ambientLight" => Value::f(&[inputs.ambient_light]),
                 // Iris 1.11.7 gave both the same value in every scene measured.
@@ -1414,7 +1428,7 @@ mod tests {
 
     #[test]
     fn elytra_and_cloud_height_uniforms_are_written() {
-        assert!(NAMES.ends_with(&["isElytraFlying", "cloudHeight"]));
+        assert!(NAMES.ends_with(&["isElytraFlying", "cloudHeight", "bossBattle"]));
         let mut out = vec![0u8; 16];
         Value::i(&[1]).write("bool", &mut out, 0);
         assert_eq!(i32::from_ne_bytes(out[0..4].try_into().unwrap()), 1);
@@ -1937,6 +1951,35 @@ pub(super) mod initial_history_tests {
         assert!((float(&u, "cloudTime")[0] - 157.98).abs() < 1e-3);
         // A trip across the 256-cell texture takes 256 * 400 ticks, then starts again.
         assert_eq!(crate::clouds::drift(256 * 400 + 3, 0.25, 256), 3.25);
+    }
+
+    /// `bossBattle` (spec 5.2) reaches the pack as the `int` the game classified, and a
+    /// custom uniform reading it resolves instead of reading 0 as an unknown name.
+    #[test]
+    fn boss_battle_is_the_games_int_and_resolves_in_custom_uniforms() {
+        let hud = HudBatch::scratch([800, 450]);
+        let f = frame(&hud);
+        let mut u = FrameUniforms::default();
+        let input = PackInputs {
+            boss_battle: 3,
+            ..Default::default()
+        };
+        u.update(&f, &input, [800, 450]);
+        assert_eq!(int(&u, index("bossBattle").unwrap()), 3);
+        assert!(Value::i(&[3]).read_as("bossBattle", "int"));
+        assert!(!Value::i(&[3]).read_as("bossBattle", "float"));
+        assert_eq!(zero("bossBattle").map(|v| v.n), Some(1));
+        let properties = horizon_shaders::Properties::parse(
+            "uniform.int.battle = bossBattle\n",
+            &horizon_shaders::Macros::standard(),
+        );
+        let mut custom = horizon_shaders::Custom::parse(&properties);
+        u.eval_custom(&mut custom);
+        assert!(custom.notes.is_empty(), "{:?}", custom.notes);
+        match u.values[NAMES.len()] {
+            Value::F(v) => assert_eq!(v[0], 3.0, "the custom uniform after the frame's"),
+            other => panic!("the custom uniform reads {other:?}"),
+        }
     }
 
     #[test]
@@ -2765,10 +2808,21 @@ pub(super) mod initial_history_tests {
         assert!(look.underwater && !look.shader_pack);
         assert_eq!(look.water_fog_color, [0.1, 0.2, 0.6]);
         // A pack's sunPathRotation turns the noon sun toward -Z (north), and says a pack drew.
-        let tilted = world_look(&f, Some(30.0));
+        let tilted = world_look(&f, Some((30.0, 180.0)));
         assert!(tilted.shader_pack);
         assert!(tilted.sun_direction.z < -0.4 && tilted.sun_direction.y > 0.8);
         assert!((tilted.sun_direction.length() - 1.0).abs() < 1e-5);
+        // A native pack's own moon (`[sky] moon_period`): its direction, and by night its light.
+        let orbit = world_look(&f, Some((0.0, 90.0)));
+        assert!(
+            orbit
+                .moon_direction
+                .abs_diff_eq(body(90.0, 0.0).normalize(), 1e-5)
+        );
+        assert_eq!(orbit.sun_direction, look.sun_direction);
+        f.sky.sun_angle = 180.0;
+        let night = world_look(&f, Some((0.0, 90.0)));
+        assert_eq!(night.light_direction, night.moon_direction);
     }
 
     pub(in crate::gfx) fn frame(hud: &HudBatch) -> Frame<'_> {
@@ -2790,6 +2844,7 @@ pub(super) mod initial_history_tests {
             sky: crate::environment::Sky::default(),
             distance: 12.0,
             detail_distance: 12.0,
+            world_warp: None,
             depth_far: 1000.0,
             underwater: false,
             cave_culling: false,

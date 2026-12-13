@@ -416,6 +416,9 @@ pub(super) fn with_raw(mut modelled: Tag, raw: Option<&Tag>) -> Tag {
     let on_ground = entity_nbt::flag(&modelled, "OnGround");
     let no_gravity = entity_nbt::flag(&modelled, "NoGravity");
     entity_nbt::write_saved_flags(&mut modelled, on_ground, no_gravity);
+    // The overlay above restores the loaded compound's legacy keys; a 26.3
+    // save carries only the current fields (see `strip_legacy_entity_keys`).
+    entity_nbt::strip_legacy_entity_keys(&mut modelled);
     modelled
 }
 
@@ -859,16 +862,19 @@ impl Game<'_> {
                     self.next_entity += 1;
                     let id = self.next_entity;
                     let delay = horizon_client::save::number(tag.get("Warmup")).unwrap_or(0) as i32;
-                    let owner = self.loaded_fangs_owner(&tag);
+                    // `EntityReference.read`: the owner UUID is kept and
+                    // resolved at bite time, not against the mobs loaded
+                    // so far.
+                    let owner_uuid = Self::fangs_owner_uuid(&tag);
                     if let Some(state) = transferred.take() {
                         self.adopt_transferred_entity_state(id, state);
                     }
-                    self.insert_fangs(
+                    self.insert_loaded_fangs(
                         id,
                         [at.x, at.y, at.z],
                         entity_nbt::rotation(&tag)[0],
                         delay,
-                        owner,
+                        owner_uuid,
                     );
                     let uuid = with_constructor_uuid(uuid);
                     self.remember(id, uuid, tag);
@@ -1064,6 +1070,8 @@ impl Game<'_> {
             // parts' from the entity counter.
             d.live
                 .retain_supplier(&self.motion.attributes, "minecraft:ender_dragon");
+            // `setHealth` on load clamps to the live max health.
+            d.health = d.health.min(d.max_health(&self.motion.attributes));
             d.id = self.next_entity + 1;
             self.next_entity += 9;
             if let Some(state) = transferred {
@@ -1121,6 +1129,7 @@ impl Game<'_> {
                 self.clean_stack(stack);
             }
             f.set_item(item);
+            self.play_loaded_frame_add_item(&f);
             if let Some(state) = transferred {
                 self.adopt_transferred_entity_state(f.id, state);
             }
