@@ -321,6 +321,61 @@ fn a_bed_that_cannot_be_slept_in_now_shows_its_error_message() {
     );
 }
 
+/// A bed rule naming no `errorMessage` (the built-in `DESTROY_ON_USE`):
+/// a bed destroyed on use shows nothing, and a sleep refused now reports
+/// nothing.
+#[test]
+#[ignore = "daily"]
+fn a_bed_rule_naming_no_error_message_reports_nothing() {
+    use horizon_core::LevelKey;
+    use horizon_world::dimension_type::DimensionFacts;
+    crate::game::in_own_process(
+        "game::stats::player_stat_award_tests::\
+         a_bed_rule_naming_no_error_message_reports_nothing",
+        || {
+            let mut resources = None;
+            let mut game = server_game(&mut resources);
+            let facts = facts_with_bed_rule(serde_json::json!({
+                "can_sleep": "never",
+                "can_set_spawn": "never",
+                "destroy_on_use": true
+            }));
+            DimensionFacts::set_levels(vec![(LevelKey::OVERWORLD, facts)]);
+            let head = place_bed(&mut game, 2, "minecraft:red_bed");
+            game.destroy_bed_on_use(head).unwrap();
+            assert_eq!(
+                overlay_text(&game),
+                "",
+                "a destroy-on-use rule naming no message shows none"
+            );
+            assert_eq!(game.world.block(head[0], head[1], head[2]), game.world.air);
+            assert_eq!(
+                game.world.block(head[0], head[1], head[2] + 1),
+                game.world.air,
+                "both halves are gone"
+            );
+            let facts = facts_with_bed_rule(serde_json::json!({
+                "can_sleep": "when_dark",
+                "can_set_spawn": "always"
+            }));
+            DimensionFacts::set_levels(vec![(LevelKey::OVERWORLD, facts)]);
+            // Midday: `when_dark` cannot be slept in now.
+            game.world.day_time = 6000;
+            let head = place_bed(&mut game, 4, "minecraft:red_bed");
+            game.player =
+                Some(PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 3.5)).unwrap());
+            game.try_sleep(head);
+            assert_eq!(game.sleeping, None, "the player stayed up");
+            assert_eq!(
+                overlay_text(&game),
+                "",
+                "a refusal under a rule naming no message reports nothing"
+            );
+            DimensionFacts::set_levels(Vec::new());
+        },
+    );
+}
+
 /// `AbstractBedBlock.getBedRule` delegates to the subclass, so a straw bed
 /// reads `straw_bed_rule` where an ordinary bed reads `bed_rule`: with the
 /// two rules naming different messages and different `destroy_on_use`, each
