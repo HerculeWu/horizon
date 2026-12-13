@@ -992,6 +992,25 @@ impl Game<'_> {
                         // requirement applies.
                         if hurt_at.is_some() {
                             let stack = t.stack.clone();
+                            // `ThrownTrident.onHitEntity`:
+                            // `damageSources().trident(this, owner)` — both
+                            // loops answer the resolved owner: the mob for a
+                            // mob's trident, nobody for an ownerless
+                            // (dispenser) one, as the generic projectile
+                            // path's `p.owner` already does. A guest thrower
+                            // differs in form only: both loops run in their
+                            // scope (`as_guest` below, or already this turn),
+                            // where `Who::Player` is the guest, and the
+                            // `owner_who` catcher encoding would name a mob
+                            // id no lookup resolves there. Bursts match the
+                            // generic path too: only this game's own
+                            // player's trident bursts here.
+                            let attacker = if t.guest.is_some() {
+                                Some(Who::Player)
+                            } else {
+                                owner_who
+                            };
+                            let bursts = attacker == Some(Who::Player) && t.guest.is_none();
                             // Both loops answer the thrower, so a guest's
                             // run as them (`thrower_hit`): the victim's
                             // Thorns lands on the guest, not this game's
@@ -999,17 +1018,17 @@ impl Game<'_> {
                             let post = |g: &mut Self| {
                                 g.mob_post_attack(
                                     id,
-                                    Some(Who::Player),
+                                    attacker,
                                     Some("minecraft:trident"),
                                     Some("minecraft:trident"),
                                 );
                                 g.item_post_attack(
                                     &stack,
                                     Who::Mob(id),
-                                    Some(Who::Player),
+                                    attacker,
                                     "minecraft:trident",
                                     "minecraft:trident",
-                                    t.guest.is_none(),
+                                    bursts,
                                 );
                             };
                             match t.guest.filter(|c| self.lan_acting != Some(*c)) {
@@ -1519,6 +1538,204 @@ mod tests {
                 Vec3::new(2.5, 64.0, 8.5),
             );
             assert_eq!(game.mobs[1].fire_ticks, 80, "4 seconds of fire");
+            let _ = std::fs::remove_dir_all(root);
+        });
+    }
+
+    /// `ThrownTrident.onHitEntity` builds its source from the resolved
+    /// owner (`damageSources().trident(this, owner)`), so both post-attack
+    /// loops answer that owner. A datapack ignite on the trident item that
+    /// requires a drowned attacker fires only for a drowned's trident, and
+    /// the victim's worn thornback damage lands on the drowned — never on
+    /// this game's player. A player-owned trident answers the player
+    /// instead, and an ownerless one's victim loop lands nowhere.
+    #[test]
+    #[ignore = "daily"]
+    fn a_mob_owned_tridents_post_attack_answers_the_mob_owner_not_the_player() {
+        use crate::game::PlayerMotion;
+        use horizon_client::mobs::{Mob, finalize};
+        use horizon_core::geometry::Vec3;
+        use serde_json::json;
+        use std::sync::Arc;
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            let root = std::env::temp_dir().join(format!(
+                "horizon-trident-attacker-{}",
+                std::process::id()
+            ));
+            let pack = root.join("datapacks/postattack");
+            let definitions = pack.join("data/trident_test/enchantment");
+            std::fs::create_dir_all(&definitions).unwrap();
+            std::fs::write(
+                pack.join("pack.mcmeta"),
+                r#"{"pack":{"description":"post_attack fixture"}}"#,
+            )
+            .unwrap();
+            std::fs::write(
+                root.join("datapacks.json"),
+                r#"{"enabled":["file/postattack"],"disabled":[]}"#,
+            )
+            .unwrap();
+            let hot = json!({
+                "description": "fixture", "supported_items": "#minecraft:enchantable/trident",
+                "weight": 1, "max_level": 1,
+                "min_cost": {"base": 1, "per_level_above_first": 0},
+                "max_cost": {"base": 1, "per_level_above_first": 0},
+                "anvil_cost": 1, "slots": ["mainhand"],
+                "effects": {"minecraft:post_attack": [{
+                    "enchanted": "attacker", "affected": "victim",
+                    "requirements": {
+                        "type": "minecraft:entity_properties", "entity": "attacker",
+                        "predicate": {"minecraft:entity_type": "minecraft:drowned"},
+                    },
+                    "effect": {"type": "minecraft:ignite", "duration": 4.0},
+                }]},
+            });
+            std::fs::write(
+                definitions.join("drowned_hot.json"),
+                serde_json::to_vec(&hot).unwrap(),
+            )
+            .unwrap();
+            let thornback = json!({
+                "description": "fixture", "supported_items": "#minecraft:enchantable/armor",
+                "weight": 1, "max_level": 1,
+                "min_cost": {"base": 1, "per_level_above_first": 0},
+                "max_cost": {"base": 1, "per_level_above_first": 0},
+                "anvil_cost": 1, "slots": ["chest"],
+                "effects": {"minecraft:post_attack": [{
+                    "enchanted": "victim", "affected": "attacker",
+                    "effect": {
+                        "type": "minecraft:damage_entity",
+                        "damage_type": "minecraft:thorns",
+                        "min_damage": 2.0, "max_damage": 2.0,
+                    },
+                }]},
+            });
+            std::fs::write(
+                definitions.join("thornback.json"),
+                serde_json::to_vec(&thornback).unwrap(),
+            )
+            .unwrap();
+            game.world_root = root.clone();
+            let stack = game.reload_datapacks(false, &[]).unwrap();
+            let resources = game.options.resources.clone();
+            game.world_tables = game
+                .stage_world_tables(&stack, false, &resources)
+                .unwrap()
+                .0;
+            assert!(
+                game.stations()
+                    .enchantments
+                    .get("trident_test:drowned_hot")
+                    .is_some(),
+                "fixture enchantment did not load"
+            );
+            assert!(
+                game.stations()
+                    .enchantments
+                    .get("trident_test:thornback")
+                    .is_some(),
+                "fixture thornback did not load"
+            );
+
+            game.world
+                .chunks
+                .insert((0, 0), Arc::new(horizon_client::chunk::Chunk::empty(0, 0)));
+            game.player = Some(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)).unwrap());
+            game.level.player_uuid = Some([92, 0, 0, 1]);
+            let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
+            let drowned = game.res.mob_types().get("minecraft:drowned").unwrap().clone();
+            // The mob owner, far from every victim's path.
+            let mut owner_mob = Mob::new(9101, drowned, Vec3::new(0.5, 64.0, 20.5), 0.0);
+            owner_mob.no_ai = true;
+            game.mobs.push(owner_mob);
+            let owner_uuid = [91, 0, 0, 1];
+            game.persist.uuids.insert(9101, owner_uuid);
+
+            let throw =
+                |game: &mut super::Game<'_>, victim_id: u32, trident_id: u32, feet: Vec3, owner: Option<[i32; 4]>| {
+                    let mut mob = Mob::new(victim_id, pig.clone(), feet, 0.0);
+                    mob.no_ai = true;
+                    let mut chest = super::ItemStack::new("minecraft:iron_chestplate", 1);
+                    chest.enchant("trident_test:thornback", 1);
+                    finalize::set_item_stack(&mut mob, finalize::CHEST, chest);
+                    game.mobs.push(mob);
+                    let mut t = super::ThrownTrident::remote(
+                        trident_id,
+                        Vec3::new(feet.x - 1.0, feet.y + 0.5, feet.z),
+                        0.0,
+                        0.0,
+                    );
+                    t.stack.enchant("trident_test:drowned_hot", 1);
+                    t.velocity = Vec3::new(1.0, 0.0, 0.0);
+                    t.owner_uuid = owner;
+                    game.tridents.push(t);
+                    game.tickets.update(None);
+                    game.tick_tridents();
+                };
+            let mob_health =
+                |game: &super::Game<'_>, id: u32| {
+                    game.mobs.iter().find(|m| m.id == id).unwrap().health
+                };
+            let mob_fire = |game: &super::Game<'_>, id: u32| {
+                game.mobs.iter().find(|m| m.id == id).unwrap().fire_ticks
+            };
+            let player_health = |game: &super::Game<'_>| {
+                game.player.as_ref().unwrap().health.health()
+            };
+
+            // Player-owned: the ignite's drowned-attacker requirement
+            // refuses, and the thornback answers this game's player.
+            let before = player_health(game);
+            throw(
+                game,
+                9201,
+                9301,
+                Vec3::new(2.5, 64.0, 2.5),
+                game.level.player_uuid,
+            );
+            assert!(mob_health(game, 9201) < 10.0, "the hit itself landed");
+            assert_eq!(mob_fire(game, 9201), 0, "attacker is the player");
+            assert!(
+                player_health(game) < before,
+                "thornback answers the player owner"
+            );
+
+            // Mob-owned: the ignite fires for the drowned attacker, and
+            // the thornback lands on the drowned owner, not the player.
+            let player_before = player_health(game);
+            let owner_before = mob_health(game, 9101);
+            throw(
+                game,
+                9202,
+                9302,
+                Vec3::new(2.5, 64.0, 8.5),
+                Some(owner_uuid),
+            );
+            assert!(mob_health(game, 9202) < 10.0, "the hit itself landed");
+            assert_eq!(
+                mob_fire(game, 9202),
+                80,
+                "attacker is the drowned owner"
+            );
+            assert!(
+                mob_health(game, 9101) < owner_before,
+                "thornback lands on the mob owner"
+            );
+            assert_eq!(
+                player_health(game),
+                player_before,
+                "thornback does not land on this game's player"
+            );
+
+            // Ownerless (a dispenser's): the hit lands and the item loop
+            // runs, but no attacker answers the victim's loop.
+            let player_before = player_health(game);
+            let owner_before = mob_health(game, 9101);
+            throw(game, 9203, 9303, Vec3::new(2.5, 64.0, 14.5), None);
+            assert!(mob_health(game, 9203) < 10.0, "the hit itself landed");
+            assert_eq!(mob_fire(game, 9203), 0, "no drowned attacker");
+            assert_eq!(player_health(game), player_before);
+            assert_eq!(mob_health(game, 9101), owner_before);
             let _ = std::fs::remove_dir_all(root);
         });
     }
