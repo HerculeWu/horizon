@@ -113,7 +113,8 @@ fn a_placed_cushion_keeps_its_stacks_custom_name() {
 #[test]
 #[ignore = "daily"]
 fn a_placed_cushion_keeps_its_stacks_entity_data() {
-    let mut game = game();
+    let mut resources = None;
+    let mut game = game(&mut resources);
     game.creative = true;
     game.yaw = 100.0;
     let mut stack = named_stack();
@@ -201,7 +202,8 @@ fn a_placed_cushion_keeps_its_stacks_entity_data() {
 #[test]
 #[ignore = "daily"]
 fn a_placed_cushion_keeps_its_stacks_custom_data() {
-    let mut game = game();
+    let mut resources = None;
+    let mut game = game(&mut resources);
     game.creative = true;
     let mut stack = ItemStack::new("minecraft:white_cushion", 1);
     stack.data_mut().set_other(
