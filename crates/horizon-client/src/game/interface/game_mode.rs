@@ -78,15 +78,6 @@ fn spectator_entry_velocity_y(on_ground: bool, velocity_y: f64) -> f64 {
 }
 
 impl Game<'_> {
-    /// Whether the open `Screen::Inventory` is the bare survival inventory:
-    /// no container, station or mount menu drawn over it.
-    pub(super) fn bare_inventory_open(&self) -> bool {
-        self.screen == Screen::Inventory
-            && self.container.is_none()
-            && self.station.is_none()
-            && !self.mount_active()
-    }
-
     /// `InventoryScreen.containerTick` and `CreativeModeInventoryScreen.containerTick`
     /// on a mode change: the inventory the player has open follows the mode.
     fn mode_changed_under_inventory(&mut self) {
