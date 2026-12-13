@@ -1592,7 +1592,8 @@ impl Game<'_> {
                 model.previous_body_yaw,
                 model.body_yaw,
             );
-            let scale = p.attribute_value("minecraft:scale").unwrap_or(1.0);
+            // `LivingEntity.getScale` is a float in vanilla.
+            let scale = p.attribute_value("minecraft:scale").unwrap_or(1.0) as f32;
             Some(eye + rod_hand_offset(invert, body, p.pose == Pose::Crouching, scale))
         }
     }
@@ -1602,7 +1603,8 @@ impl Game<'_> {
 /// body, turned by the body yaw. The hand offsets (`0.35`, `0.8`, `0.45`)
 /// scale with the player's `minecraft:scale` (`LivingEntity.getScale`);
 /// the crouch dip does not.
-fn rod_hand_offset(invert: f32, body_yaw: f32, crouching: bool, scale: f64) -> glam::DVec3 {
+fn rod_hand_offset(invert: f32, body_yaw: f32, crouching: bool, scale: f32) -> glam::DVec3 {
+    let scale = f64::from(scale);
     let angle = f64::from(body_yaw * (std::f64::consts::PI / 180.0) as f32);
     let (sin, cos) = (f64::from(trig::sin(angle)), f64::from(trig::cos(angle)));
     let right = f64::from(invert) * 0.35 * scale;
@@ -2417,16 +2419,17 @@ impl Game<'_> {
                     owner.previous_body_yaw,
                     owner.body_yaw,
                 );
-                let angle = f64::from(body * (std::f64::consts::PI / 180.0) as f32);
-                let (sin, cos) = (f64::from(trig::sin(angle)), f64::from(trig::cos(angle)));
-                // The right arm; a crouching owner's eyes are lower.
+                // `getPlayerHandPos` for any owner: the right arm, scaled
+                // by the owner's `minecraft:scale`, from its eye height
+                // (lower crouching, as `eye_y` already is).
+                let offset = rod_hand_offset(
+                    1.0,
+                    body,
+                    owner.pose() == mod_api::Pose::Crouching,
+                    owner.model_scale(),
+                );
                 let eye = owner.eye_y() - owner.position.y;
-                let hand = feet
-                    + glam::DVec3::new(
-                        -cos * 0.35 - sin * 0.8,
-                        eye - 0.45,
-                        -sin * 0.35 + cos * 0.8,
-                    );
+                let hand = feet + glam::DVec3::new(offset.x, eye + offset.y, offset.z);
                 Some((lerp(h.previous, h.position), hand))
             })
             .collect()
@@ -2471,6 +2474,13 @@ mod tests {
         assert!((crouched.x - 0.7).abs() < 1e-12, "{crouched}");
         assert!((crouched.y - (-0.1875 - 0.9)).abs() < 1e-12, "{crouched}");
         assert!((crouched.z - 1.6).abs() < 1e-12, "{crouched}");
+        // The scale enters as vanilla's float `getScale`, not the f64
+        // attribute value: 0.1f32 widened, times the bare constants.
+        let tenth = rod_hand_offset(1.0, 0.0, false, 0.1f32);
+        let s = f64::from(0.1f32);
+        assert!((tenth.x + 0.35 * s).abs() < 1e-12, "{tenth}");
+        assert!((tenth.y + 0.45 * s).abs() < 1e-12, "{tenth}");
+        assert!((tenth.z - 0.8 * s).abs() < 1e-12, "{tenth}");
     }
 
     #[test]

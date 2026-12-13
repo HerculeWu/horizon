@@ -1086,6 +1086,7 @@ impl Game<'_> {
                 [m.velocity.x, m.velocity.y, m.velocity.z],
                 vehicle_slab,
                 self.has_singleplayer_server(),
+                show_local_server_entity_hitboxes(),
             ) {
                 g.show_hitboxes(&hitbox_view);
             }
@@ -1333,11 +1334,22 @@ impl Game<'_> {
     }
 }
 
+/// Vanilla's `MC_DEBUG_SHOW_LOCAL_SERVER_ENTITY_HIT_BOXES` (default off):
+/// Horizon's debug-flag channel is the `HORIZON_…` environment flag the
+/// sibling debug toggles read, presence meaning on. The other half of
+/// vanilla's gate, `MC_DEBUG_ENABLED`, is the hitboxes debug entry this
+/// is built under — the same entry every other debug draw here checks.
+fn show_local_server_entity_hitboxes() -> bool {
+    std::env::var_os("HORIZON_DEBUG_SHOW_LOCAL_SERVER_ENTITY_HIT_BOXES").is_some()
+}
+
 /// The `EntityHitboxDebugRenderer.showHitboxes` views for one mob: its
-/// client entity always, and — where this window runs its own server —
-/// the local-server entity too, green (`-16711936`) and with the yellow
-/// delta-movement arrow. Both carry the rider slab when the mob is
-/// seated. Debug-only: built only under the hitboxes entry above.
+/// client entity always, and — where this window runs its own server
+/// and the show-local-server flag is on — the local-server entity too,
+/// green (`-16711936`) and with the yellow delta-movement arrow. Both
+/// carry the rider slab when the mob is seated. Debug-only: built only
+/// under the hitboxes entry above.
+#[allow(clippy::too_many_arguments)]
 fn mob_hitbox_views(
     min: [f64; 3],
     max: [f64; 3],
@@ -1346,7 +1358,8 @@ fn mob_hitbox_views(
     view: (f32, f32),
     delta_movement: [f64; 3],
     vehicle_slab: Option<([f64; 3], f32, f32)>,
-    local_server: bool,
+    singleplayer_server: bool,
+    show_local_server: bool,
 ) -> Vec<horizon_client::gizmos::HitboxView<'static>> {
     use horizon_client::gizmos::HitboxView;
     let client = HitboxView {
@@ -1361,7 +1374,7 @@ fn mob_hitbox_views(
         vehicle_slab,
         dragon_parts: &[],
     };
-    if local_server {
+    if singleplayer_server && show_local_server {
         vec![
             client,
             HitboxView {
@@ -1475,15 +1488,17 @@ mod tests {
         }
     }
 
-    /// `showHitboxes`: a mob in a singleplayer world is drawn twice — the
-    /// white client box and the green (`-16711936`) local-server box with
-    /// its yellow delta-movement arrow; both carry the rider slab. On a
-    /// remote server there is no local-server pass and no delta arrow.
+    /// `showHitboxes`: a mob is drawn twice — the white client box and
+    /// the green (`-16711936`) local-server box with its yellow
+    /// delta-movement arrow; both carry the rider slab — only where
+    /// this window runs its own server *and* the show-local-server flag
+    /// is on. With either off (a remote server, or the flag's default)
+    /// there is no local-server pass and no delta arrow.
     #[test]
     fn a_local_server_mob_gets_a_green_hitbox_with_its_delta_arrow() {
         use horizon_client::gizmos::{Gizmos, WHITE, YELLOW};
         let slab = Some(([0.5, 64.7, 0.5], 1.4, 0.6));
-        let views = |local_server: bool| {
+        let views = |singleplayer_server: bool, show_local_server: bool| {
             mob_hitbox_views(
                 [0.2, 64.0, 0.2],
                 [0.8, 65.8, 0.8],
@@ -1492,19 +1507,20 @@ mod tests {
                 (0.0, 0.0),
                 [0.0, 0.0, 0.25],
                 slab,
-                local_server,
+                singleplayer_server,
+                show_local_server,
             )
         };
-        let draw = |local_server: bool| {
+        let draw = |singleplayer_server: bool, show_local_server: bool| {
             let mut g = Gizmos::default();
-            for v in views(local_server) {
+            for v in views(singleplayer_server, show_local_server) {
                 g.show_hitboxes(&v);
             }
             g
         };
         // Client pass: box, slab, eye slab, view arrow (12+12+12+5).
         // Server pass: the same plus the delta arrow (41+5).
-        let g = draw(true);
+        let g = draw(true, true);
         assert_eq!(g.lines.len(), 41 + 46);
         assert_eq!(g.lines[0].color, WHITE);
         assert_eq!(g.lines[41].color, 0xFF00_FF00, "-16711936 server box");
@@ -1514,8 +1530,12 @@ mod tests {
         assert_eq!(delta.end, [0.5, 64.0, 0.75]);
         // The rider slab is drawn in both passes.
         assert_eq!(g.lines.iter().filter(|l| l.color == YELLOW).count(), 12 + 12 + 5);
-        let g = draw(false);
-        assert_eq!(g.lines.len(), 41);
+        // Flag off (its default), or no local server: client view only.
+        for both in [(true, false), (false, true), (false, false)] {
+            let g = draw(both.0, both.1);
+            assert_eq!(g.lines.len(), 41, "{both:?}");
+        }
+        let g = draw(true, false);
         assert_eq!(
             g.lines.iter().filter(|l| l.color == YELLOW).count(),
             12,
