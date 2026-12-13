@@ -174,6 +174,7 @@ fn fixture() -> (Scratch, Assets, RenderAssets, MeshTables, Biomes) {
         mod_fluids: vec![],
         mod_tints: Default::default(),
         section_geometry: std::sync::Arc::new([]),
+        face_pickers: Default::default(),
     };
     let maps = path.join("assets/minecraft/textures/colormap");
     std::fs::create_dir_all(&maps).unwrap();
@@ -630,6 +631,7 @@ fn smooth_lighting_compact_ao_and_precomputed_cull_match_fallback_byte_for_byte(
         mod_fluids: vec![],
         mod_tints: Default::default(),
         section_geometry: std::sync::Arc::new([]),
+        face_pickers: Default::default(),
     };
     let base_info = vec![
         air,
@@ -1013,6 +1015,7 @@ fn models_mut_face_cull_direction_edit_refreshes_mesher_culling() {
         mod_fluids: vec![],
         mod_tints: Default::default(),
         section_geometry: std::sync::Arc::new([]),
+        face_pickers: Default::default(),
     };
 
     let mut chunk = Chunk::with_layout(0, 0, crate::chunk::ColumnLayout::new(0, 16).unwrap());
@@ -1333,6 +1336,7 @@ fn hidden_row_bypass_preserves_geometry_block_entities_and_lights() {
         mod_fluids: vec![],
         mod_tints: Default::default(),
         section_geometry: std::sync::Arc::new([]),
+        face_pickers: Default::default(),
     };
 
     let layout = crate::chunk::ColumnLayout::new(0, 48).unwrap();
