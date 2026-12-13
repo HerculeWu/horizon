@@ -297,6 +297,58 @@ fn a_launched_rocket_takes_its_stacks_spawned_effects() {
     });
 }
 
+/// An angled rocket (`Projectile.spawnProjectileUsingShoot`, the dispenser/
+/// crossbow shot) draws its shot spread from its own random and keeps drawing
+/// from that one sequence for the spawned effects: the sound's volume and
+/// pitch come after the shot's spread draws, not from the pre-shot state.
+#[test]
+#[ignore = "daily"]
+fn an_angled_rocket_shot_draws_its_spawned_sound_after_the_spread() {
+    let defs = [(
+        "hotshot",
+        json!([{"effect": sound("minecraft:entity.firework_rocket.launch")}]),
+    )];
+    with_enchantments(&defs, |game| {
+        let stack = enchanted("minecraft:firework_rocket", 1, &[("spawn_test:hotshot", 1)]);
+        game.audio.capture = Some(Vec::new());
+        // The dispenser closure: a real `Projectile.shoot` on the rocket's
+        // random, capturing that random's state once the spread has drawn.
+        let after_shot = std::cell::RefCell::new(None);
+        game.launch_angled_rocket(
+            Vec3::new(0.5, 70.0, 0.5),
+            &stack,
+            None,
+            |own| {
+                let mut shot = Projectile::new(ProjectileKind::Snowball, Vec3::ZERO, None);
+                shot.shoot(own, [0.0, 1.0, 0.0], 1.5, 12.0);
+                *after_shot.borrow_mut() = Some(own.clone());
+                shot.velocity
+            },
+        );
+        let heard = played(game);
+        // UniformFloat.sample: nextFloat() * (max - min) + min, volume first.
+        let mut expected_random = after_shot.borrow().clone().unwrap();
+        let volume = expected_random.next_float() * (1.0 - 0.5) + 0.5;
+        let pitch = expected_random.next_float() * (2.0 - 1.0) + 1.0;
+        let after = expected_random.next_long();
+        assert_eq!(
+            heard,
+            vec![(
+                "minecraft:entity.firework_rocket.launch".to_owned(),
+                volume,
+                pitch
+            )],
+            "the sound samples the rocket random after the shot's spread draws"
+        );
+        let rocket = game.rockets.iter().next().unwrap();
+        assert_eq!(
+            rocket.random.clone().next_long(),
+            after,
+            "and the rocket random continues from there"
+        );
+    });
+}
+
 /// The mod host's owner launch applies the supplied stack's effects once,
 /// whatever its count, leaves the stack alone, and refuses a stack with an
 /// effect the engine does not apply yet before drawing anything.

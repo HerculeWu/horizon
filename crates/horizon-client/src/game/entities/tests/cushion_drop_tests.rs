@@ -219,6 +219,33 @@ fn a_placed_cushion_keeps_its_stacks_entity_data() {
     );
 }
 
+/// `createDefaultStackConfig`'s first half for cushions too: the stack's
+/// `minecraft:custom_data` is stored as the entity's `data`
+/// (`Entity.applyImplicitComponents`), kept on the placed cushion's tag.
+#[test]
+#[ignore = "daily"]
+fn a_placed_cushion_keeps_its_stacks_custom_data() {
+    let mut game = game();
+    game.creative = true;
+    let mut stack = ItemStack::new("minecraft:white_cushion", 1);
+    stack.data_mut().set_other(
+        "minecraft:custom_data",
+        Some(Tag::compound([("keep", Tag::Byte(1))])),
+    );
+    assert!(game.place_cushion(&top_hit(), &stack));
+    let cushion = &game.cushions[0];
+    let raw = game
+        .persist
+        .raw
+        .get(&cushion.id)
+        .expect("the placed cushion keeps its loaded tag");
+    assert_eq!(
+        raw.get("data"),
+        Some(&Tag::compound([("keep", Tag::Byte(1))])),
+        "the stack's custom_data is the cushion's data"
+    );
+}
+
 /// `Cushion.dropItem` drops nothing when the cause is a player with infinite
 /// materials (`hasInfiniteMaterials`, the TNT's owner for a blast), and the
 /// item otherwise. `BlockAttachedEntity.hurtServer` passes the damage source's
