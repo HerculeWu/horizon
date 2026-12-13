@@ -351,7 +351,10 @@ fn saved_spawn_extra_particles_on_fall_restores_the_live_flag() {
         let mut body = PlayerMotion::new(resources, Vec3::ZERO).unwrap();
         let mut pending = true;
         body.load_saved_state_once(&mut pending, &level).unwrap();
-        assert_eq!(body.spawn_extra_particles_on_fall, *expected, "saved={label}");
+        assert_eq!(
+            body.spawn_extra_particles_on_fall, *expected,
+            "saved={label}"
+        );
         body.spawn_extra_particles_on_fall = !expected;
         body.load_saved_state_once(&mut pending, &level).unwrap();
         assert_eq!(
