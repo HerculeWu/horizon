@@ -386,10 +386,10 @@ fn a_burning_rocket_counts_down_its_fire_and_water_clears_it() {
         game.set_allow_commands(true);
         game.update_chunk_tickets();
         assert!(game.run_command("setblock 6 199 10 stone"));
-        assert!(game.run_command(&format!(
+        assert!(game.run_command(
             "summon firework_rocket 6.5 202 10.5 \
-             {{LifeTime:100,HasBeenShot:1b,ShotAtAngle:1b,Fire:3,Motion:[0d,0d,0d]}}"
-        )));
+             {LifeTime:100,HasBeenShot:1b,ShotAtAngle:1b,Fire:3,Motion:[0d,0d,0d]}"
+        ));
         assert_eq!(game.rockets[0].fire_ticks, 3, "the summoned Fire loads");
         game.tick_rockets();
         assert_eq!(game.rockets[0].fire_ticks, 2, "one tick burns one off");
