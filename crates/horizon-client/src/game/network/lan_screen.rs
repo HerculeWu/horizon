@@ -28,10 +28,6 @@ pub(super) struct WorldOptions {
     port: EditBox,
     /// The free port suggested while the box is empty.
     hint: u16,
-    /// The wanted port (`WorldOptionsScreen.port`): the last port the box
-    /// validly parsed, or the published port, or the suggestion at open.
-    /// `updatePortControlsState` puts it back in the box on a LAN toggle.
-    desired_port: u16,
     /// The last value `parsed_port` checked and its answer, so the draw
     /// loop does not re-probe the port every frame (`tryParsePort` runs on
     /// an edit in vanilla).
@@ -157,15 +153,24 @@ impl WorldOptions {
     /// `WorldOptionsScreen.updatePortControlsState`: the port box takes an
     /// edit only with LAN on; it stays focusable either way, so its value can
     /// be read, selected and copied while LAN is off. On the toggle itself
-    /// the box is reset to the wanted port, discarding an edit that did not
-    /// parse (`portEdit.setValue(port)`).
+    /// the box is reset to vanilla's `desired` — the port the screen opened
+    /// sharing when it opened sharing and LAN is now wanted, otherwise
+    /// empty — discarding any edit, valid or not (`portEdit.setValue(desired)`),
+    /// and toggling LAN off unfocuses the box.
     fn update_port_controls(&mut self) {
         if self.port.editable != self.lan {
-            if let Some(port) = self.parsed_port() {
-                self.desired_port = port;
+            let desired = if self.lan && self.initial.lan {
+                self.initial.port.to_string()
+            } else {
+                String::new()
+            };
+            if self.port.value != desired {
+                self.port.set_value(&desired);
             }
-            self.port.set_value(&self.desired_port.to_string());
             self.port.editable = self.lan;
+            if !self.lan {
+                self.port.focused = false;
+            }
         }
         if self
             .port_check
@@ -212,7 +217,7 @@ impl WorldOptions {
     fn port_message(&self) -> Text {
         // `tryParsePort`'s range check first; a number that parses but
         // could not be taken gets the unavailable text.
-        match port_error_with(&self.port.value, |_| true) {
+        match port_error(&self.port.value, |_| true) {
             Some(key) => Text::translate(key, &[Text::literal("1024"), Text::literal("65535")]),
             None if self.parsed_port().is_some() => Text::translate("lanServer.port", &[]),
             None => Text::translate(
@@ -764,7 +769,7 @@ fn valid_port(
 /// `WorldOptionsScreen.tryParsePort`'s error text: an invalid value (not a
 /// number in `PORT_LOWER_BOUND..=PORT_HIGHER_BOUND`, `INVALID_PORT`), or a
 /// number another process holds (`PORT_UNAVAILABLE`).
-fn port_error_with(value: &str, available: impl Fn(u16) -> bool) -> Option<&'static str> {
+fn port_error(value: &str, available: impl Fn(u16) -> bool) -> Option<&'static str> {
     if value.is_empty() {
         return None;
     }
@@ -865,7 +870,6 @@ impl Game<'_> {
             lan: state.port.is_some(),
             port,
             hint,
-            desired_port: state.port.unwrap_or(hint),
             port_check: None,
             guest_commands: state.guest_commands,
             force: state.force,
@@ -2055,7 +2059,6 @@ mod tests {
             lan: false,
             port: EditBox::new(0.0, 0.0, 150.0, 20.0),
             hint: 25565,
-            desired_port: 25565,
             port_check: None,
             guest_commands: false,
             force: true,
@@ -2281,10 +2284,10 @@ mod tests {
         for bad in ["1023", "70000", "abc", "-1"] {
             assert_eq!(valid_port(bad, 0, free, || 30001), None, "{bad}");
         }
-        assert_eq!(port_error_with("30000", taken), Some("lanServer.port.unavailable"));
-        assert_eq!(port_error_with("30000", free), None);
-        assert_eq!(port_error_with("80", free), Some("lanServer.port.invalid"));
-        assert_eq!(port_error_with("", taken), None);
+        assert_eq!(port_error("30000", taken), Some("lanServer.port.unavailable"));
+        assert_eq!(port_error("30000", free), None);
+        assert_eq!(port_error("80", free), Some("lanServer.port.invalid"));
+        assert_eq!(port_error("", taken), None);
     }
 
     /// Every switch carries vanilla's tooltip, and a greyed-out one the reason
@@ -2481,8 +2484,10 @@ mod tests {
     /// `WorldOptionsScreen.updatePortControlsState`: with LAN off the port box
     /// is read-only but keeps the focus, so its value can be selected and
     /// copied; the caret moves, Backspace is consumed without a change.
-    /// Toggling LAN resets the box to the wanted port, so an edit that did
-    /// not parse is discarded instead of published to.
+    /// Toggling LAN resets the box to vanilla's `desired` — empty unless the
+    /// screen opened sharing and LAN is now wanted, when it is the open-time
+    /// port — discarding any edit, valid or not, and toggling LAN off
+    /// unfocuses the box.
     #[test]
     fn the_port_box_is_read_only_but_focusable_with_lan_off() {
         use winit::keyboard::KeyCode;
@@ -2497,7 +2502,33 @@ mod tests {
         assert_eq!(o.port.value, "80");
         assert!(o.port.key(KeyCode::ArrowLeft, false, false));
         assert_eq!(o.port.cursor, 1);
-        // LAN on: the box takes the edit again, reset to the wanted port.
+        // Opened not sharing, LAN on: the box is empty again (the fresh
+        // port is only the hint), and the box takes the edit.
+        o.lan = true;
+        o.update_port_controls();
+        assert!(o.port.editable);
+        assert_eq!(o.port.value, "");
+        o.port.set_value("30000");
+        o.port.focused = true;
+        // LAN off: the box clears and loses the focus.
+        o.lan = false;
+        o.update_port_controls();
+        assert!(!o.port.editable);
+        assert!(!o.port.focused);
+        assert_eq!(o.port.value, "");
+        // Opened sharing: a valid edit is discarded too, and the open-time
+        // port comes back when LAN is toggled back on.
+        let mut o = options(false, false);
+        o.initial.lan = true;
+        o.initial.port = 25565;
+        o.lan = true;
+        o.port.editable = true;
+        o.port.set_value("30000");
+        o.port.focused = true;
+        o.lan = false;
+        o.update_port_controls();
+        assert_eq!(o.port.value, "");
+        assert!(!o.port.focused);
         o.lan = true;
         o.update_port_controls();
         assert!(o.port.editable);
