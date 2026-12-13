@@ -33,7 +33,12 @@ impl AmbientSounds {
         let addition =
             |a: &Value| Some((a["sound"].as_str()?.to_owned(), a["tick_chance"].as_f64()?));
         Self {
-            r#loop: v["loop"].as_str().map(str::to_owned),
+            // `loop` is a `Holder<SoundEvent>`: a plain id, or an inline
+            // `{"sound_id": ..., "range": ...}` object (the range is not kept).
+            r#loop: v["loop"]
+                .as_str()
+                .or_else(|| v["loop"]["sound_id"].as_str())
+                .map(str::to_owned),
             mood: mood["sound"].as_str().map(|sound| Mood {
                 sound: sound.to_owned(),
                 tick_delay: mood["tick_delay"].as_i64().unwrap_or(6000) as i32,
@@ -436,6 +441,12 @@ mod tests {
             "minecraft:audio/ambient_sounds": {"loop": "minecraft:warped"}
         }});
         assert_eq!(at(Some(&pack)).as_deref(), Some("minecraft:warped"));
+        // An inline holder object (`{"sound_id": .., "range": ..}`), as a timeline
+        // track can carry, reads its `sound_id`; an absent `loop` stays none.
+        let inline = serde_json::json!({"attributes": {
+            "minecraft:audio/ambient_sounds": {"loop": {"sound_id": "minecraft:ambient.cave", "range": 16}}
+        }});
+        assert_eq!(at(Some(&inline)).as_deref(), Some("minecraft:ambient.cave"));
         let bare = serde_json::json!({"temperature": 2.0});
         assert_eq!(at(Some(&bare)).as_deref(), Some("minecraft:ambient.nether"));
     }

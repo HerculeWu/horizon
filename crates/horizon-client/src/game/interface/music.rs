@@ -318,21 +318,27 @@ impl Game<'_> {
                 .at(self.dim.id(), biome, world_biomes!(self).pack_file(biome));
         // `EnvironmentAttributeSystem.addDynamicLayers`: the dimension's timeline tracks
         // evaluate after the dimension and biome layers, so one keyframing
-        // `audio/ambient_sounds` replaces the loop sound (the weather maps carry no
-        // ambient entry, so its levels cannot change this attribute).
+        // `audio/ambient_sounds` replaces the loop sound. Sampled positionally, as
+        // `getValue(attribute, pos)` does: the packs' weather and biome post-process
+        // layers install after the timelines, so they still override the track, and
+        // the current weather levels decide whether a weather entry applies at all.
         let environment = self.dim_environment();
         if environment.has_timeline_layer("audio/ambient_sounds") {
-            let biome_map = environment.biome(biome);
+            let (rain, thunder) = self.weather_levels(1.0);
             let clock = |name: &str| self.named_clock_time(name);
-            if let Some(horizon_world::environment_attributes::Value::Other(json)) = environment
-                .value_at(
-                    "audio/ambient_sounds",
-                    &clock,
-                    (0.0, 0.0),
-                    biome_map,
-                    biome_map,
-                )
-            {
+            let sampled = environment.value(
+                "audio/ambient_sounds",
+                &horizon_client::environment::Sample {
+                    day_time: self.world.day_time,
+                    clock: Some(&clock),
+                    rain,
+                    thunder,
+                    biome: environment.biome(biome),
+                    post_biome: environment.biome_post(biome),
+                    ..Default::default()
+                },
+            );
+            if let Some(horizon_world::environment_attributes::Value::Other(json)) = sampled {
                 sounds = horizon_client::ambience::AmbientSounds::parse(&json);
             }
         }
