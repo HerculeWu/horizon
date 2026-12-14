@@ -39,6 +39,13 @@ impl BlockMetadata for NoMetadata {
     fn property(&self, _: BlockStateRecord, _: &str) -> Result<Option<&str>, BlockStateError> {
         Err(BlockStateError::Unavailable)
     }
+    fn visit_properties(
+        &self,
+        _: BlockStateRecord,
+        _: &mut dyn FnMut(&str, &str),
+    ) -> Result<(), BlockStateError> {
+        Err(BlockStateError::Unavailable)
+    }
     fn with(
         &self,
         _: BlockStateRecord,
@@ -139,6 +146,7 @@ fn world() -> World {
         sprite_size: 1,
         sprite_minimum_size: 1,
         pixels: SpritePixels::new(vec![255; 4]),
+        oversized_pixels: Default::default(),
         texture_layers: u32::from(SHEET) + 1,
         model_catalog: catalog,
         model_library: Err("unused synthetic item models".into()),
