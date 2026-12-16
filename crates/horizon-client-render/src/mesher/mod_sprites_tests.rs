@@ -71,11 +71,19 @@ struct World {
     biomes: Biomes,
     /// The layer of the casing's own sprite.
     casing: u16,
+    /// The layer of the pack's connected-texture tile ([`world_with`]), if any.
+    ctm_tile: Option<u16>,
 }
 
 /// Air, `fixture:casing` and `fixture:other`: both blocks full cubes drawing `CASING_SPRITE` on
 /// every side.
 fn world() -> World {
+    world_with(false)
+}
+
+/// [`world`], with a pack's connected-texture rule that draws every face of a casing with a tile
+/// of its own when `ctm`: the layer [`World::ctm_tile`].
+fn world_with(ctm: bool) -> World {
     let path = std::env::temp_dir().join(format!(
         "face-sprites-{}-{}",
         std::process::id(),
@@ -129,7 +137,27 @@ fn world() -> World {
         .into_iter()
         .map(|b| (b.to_string(), json!({"schema":{},"states":[{}]})))
         .collect();
-    let mut sprites = crate::sprites::Sprites::default();
+    let ctm_dir = path.join("assets/fixture/optifine/ctm");
+    if ctm {
+        std::fs::create_dir_all(&ctm_dir).unwrap();
+        std::fs::write(
+            ctm_dir.join("casing.properties"),
+            "matchBlocks=fixture:casing\nmethod=fixed\ntiles=0\n",
+        )
+        .unwrap();
+        let mut encoder =
+            png::Encoder::new(std::fs::File::create(ctm_dir.join("0.png")).unwrap(), 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&[200, 30, 30, 255])
+            .unwrap();
+    }
+    let mut sprites = crate::sprites::Sprites::new(
+        horizon_assets::resource_source::ResourceSource::directory(path.clone()),
+    );
     let catalog = crate::models::StateModels::from_facts(
         &horizon_assets::resource_source::ResourceSource::directory(path.clone()),
         registry,
@@ -140,6 +168,22 @@ fn world() -> World {
     .unwrap();
     let casing = sprites.layers[CASING_SPRITE] as u16;
     assert_ne!(casing, SHEET);
+    let source = horizon_assets::resource_source::ResourceSource::directory(path.clone());
+    let connected = crate::connected::ConnectedTextures::load(
+        &source,
+        horizon_optifine::ctm::load(&source),
+        registry,
+        &mut sprites,
+        |_| false,
+        |_, _| Some(u32::from(casing)),
+    );
+    assert_eq!(connected.is_empty(), !ctm);
+    let ctm_tile = sprites
+        .layers
+        .iter()
+        .find(|(name, _)| name.contains("optifine/ctm"))
+        .map(|(_, &layer)| layer as u16);
+    assert!(ctm_tile.is_none_or(|tile| tile != casing && tile != SHEET));
     let mut sprite_layers = sprites.layers.clone();
     sprite_layers.insert(SHEET_SPRITE.into(), u32::from(SHEET));
     let render = RenderAssets {
@@ -147,6 +191,8 @@ fn world() -> World {
         sprite_minimum_size: 1,
         pixels: SpritePixels::new(vec![255; 4]),
         oversized_pixels: Default::default(),
+        missing_sprites: Default::default(),
+        lightmaps: None,
         texture_layers: u32::from(SHEET) + 1,
         model_catalog: catalog,
         model_library: Err("unused synthetic item models".into()),
@@ -160,7 +206,7 @@ fn world() -> World {
         pbr_normals: vec![],
         pbr_specular: vec![],
         pbr_size: 1,
-        connected: Default::default(),
+        connected,
         fusion: Default::default(),
         better_grass: None,
         mod_animations: Default::default(),
@@ -233,6 +279,7 @@ fn world() -> World {
         tables,
         biomes,
         casing,
+        ctm_tile,
     }
 }
 
@@ -445,4 +492,99 @@ fn kept_and_refused_picks_leave_the_mesh_as_without_a_picker() {
         });
         assert_eq!(world.quads(&blocks), without, "{answer:?}");
     }
+}
+
+/// A pack's connected textures and a mod's picker on one block: the faces the picker draws its
+/// sheet on skip the pack's rule, and the faces it keeps still take the pack's tile.
+#[test]
+fn a_picked_face_skips_the_packs_connected_textures_and_a_kept_one_does_not() {
+    let mut world = world_with(true);
+    let tile = world.ctm_tile.expect("the pack's tile");
+    world.pick_with(|r| {
+        r.register(
+            std::sync::Arc::new(JoinEast),
+            vec!["fixture:casing".into()],
+            vec![CASING_SPRITE.into(), SHEET_SPRITE.into()],
+        )
+    });
+    let quads = world.quads(&[(CASING, [2, 3, 4]), (CASING, [3, 3, 4])]);
+    assert_eq!(quads.len(), 2 * 6, "every face of two cubes");
+    for (block, layer, _) in quads {
+        if block == [2, 3, 4] {
+            assert_eq!(
+                layer, SHEET,
+                "the picked faces draw the sheet, not the pack's tile"
+            );
+        } else {
+            assert_eq!(layer, tile, "the kept faces take the pack's tile");
+        }
+    }
+}
+
+/// Counts the faces it is asked about and panics on each.
+struct Panics(AtomicUsize);
+impl FaceSpritePicker for Panics {
+    fn pick(&self, _: &PickedFace<'_>, _: &dyn BlockAndTintGetter) -> SpritePick {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        panic!("a broken picker");
+    }
+}
+
+/// A picker that panics is asked once, not once per face and section: its faces keep their own
+/// sprite from then on.
+#[test]
+fn a_panicking_picker_is_asked_no_more() {
+    let mut world = world();
+    let picker = std::sync::Arc::new(Panics(AtomicUsize::new(0)));
+    world.pick_with(|r| {
+        r.register(
+            picker.clone(),
+            vec!["fixture:casing".into()],
+            vec![CASING_SPRITE.into()],
+        )
+    });
+    for _ in 0..2 {
+        let quads = world.quads(&[(CASING, [2, 3, 4]), (CASING, [8, 3, 4])]);
+        assert_eq!(quads.len(), 2 * 6);
+        assert!(quads.iter().all(|&(_, layer, _)| layer == world.casing));
+    }
+    assert_eq!(picker.0.load(Ordering::Relaxed), 1);
+}
+
+/// A resource load puts a picker's sprites in the block atlas, a sheet no model names included,
+/// each on a layer of its own even where its pixels are another sprite's.
+#[test]
+fn a_resource_load_places_a_pickers_sprites_apart() {
+    let world = world();
+    let path = world._scratch.0.clone();
+    let textures = path.join("assets/fixture/textures/block");
+    // Three textures with the casing's very pixels: alone, the atlas gives them all one layer.
+    for name in ["casing_connected", "plain"] {
+        std::fs::copy(
+            textures.join("casing.png"),
+            textures.join(format!("{name}.png")),
+        )
+        .unwrap();
+    }
+    let mut sprites = crate::sprites::Sprites::new(
+        horizon_assets::resource_source::ResourceSource::directory(path),
+    );
+    let plain = sprites.insert("fixture:block/plain").unwrap();
+    crate::assets::insert_picker_sprites(&mut sprites, [CASING_SPRITE, SHEET_SPRITE]).unwrap();
+    let casing = sprites.layers[CASING_SPRITE];
+    let sheet = *sprites
+        .layers
+        .get(SHEET_SPRITE)
+        .expect("the sheet no model names");
+    assert_ne!(
+        casing, plain,
+        "the casing keeps apart from a texture with its pixels"
+    );
+    assert_ne!(sheet, plain);
+    assert_ne!(
+        casing, sheet,
+        "two identical sprites of a picker keep two layers"
+    );
+    // A model naming the casing afterwards draws the picker's layer.
+    assert_eq!(sprites.insert(CASING_SPRITE).unwrap(), casing);
 }

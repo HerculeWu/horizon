@@ -51,8 +51,9 @@ fn register_face_sprite_pickers(
 `face.sprite` is the index in the list of the face's own sprite, so one picker can serve a block whose sides and
 ends differ. Every sprite in the list goes into the block atlas at each resource load, a sheet of tiles that no
 model names included, and a pick naming an index past the list or a `uv` outside 0 to 1 keeps the face as it was,
-with one log line. The new sprite takes the face's tint, light, shading and render pass. A picker's faces skip
-resource-pack connected textures; the block's other faces keep them.
+with one log line. The new sprite takes the face's tint, light, shading and render pass. A face drawn with an
+accepted `SpritePick::Sprite` skips resource-pack connected textures; faces answered with `SpritePick::Keep`, and the
+block's other faces, keep them.
 
 `level` reads the section's chunk and its eight neighbours, as a block tint source's does: block states, which
 `face.state.property(face.metadata, "...")` and `level.block_state(pos).property(face.metadata, "...")` read the

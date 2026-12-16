@@ -26,7 +26,7 @@ pub fn has_face_sprite_pickers() -> bool {
 }
 
 /// The block atlas sprites the registered pickers name, for the resource load to insert.
-pub(crate) fn face_sprite_picker_sprites() -> impl Iterator<Item = &'static str> {
+pub(crate) fn face_sprite_picker_sprites() -> impl Iterator<Item = &'static str> + Clone {
     registered()
         .iter()
         .flat_map(|picker| picker.sprites.iter().map(String::as_str))
@@ -80,7 +80,8 @@ impl FacePickers {
                 .enumerate()
                 .filter_map(|(index, layer)| Some(((*layer)?, index as u32)))
                 .collect();
-            // A stable sort: of identical sprites sharing a layer, the first listed answers.
+            // Each sprite keeps a layer of its own (`Sprites::keep_apart`); one listed twice, or a
+            // missing one standing on the missing texture, shares it, and the first listed answers.
             originals.sort_by_key(|&(layer, _)| layer);
             let slot = slots.len() as u16 + 1;
             slots.push(Slot {

@@ -2,8 +2,9 @@
 
 Casings, vaults, tank windows and framed glass draw one big picture across many blocks: each face shows the
 tile of a sheet that matches which neighbours it joins. Resource-pack connected textures (OptiFine's CTM, Fusion)
-join blocks by id only. When joining depends on more than that (a vault joins only the blocks of its own
-multiblock, a tank's window depends on the tank's shape), a client native mod picks each face's tile itself, as
+join a face to the neighbours of the same block, or with `connect=state` to those of the very same block state. When
+joining depends on more than that (a vault joins the vault blocks whose `axis` and `large` match, whatever their other
+properties; a tank's window depends on the tank's shape), a client native mod picks each face's tile itself, as
 Create's `ConnectedTextureBehaviour` and `CTSpriteShiftEntry` do. In Horizon that is a `FaceSpritePicker`,
 registered once in `register_face_sprite_pickers`.
 
@@ -36,6 +37,7 @@ impl FaceSpritePicker for VaultSides {
             other == *face.state
                 || other.block() == face.state.block()
                     && property(&other, "axis") == property(face.state, "axis")
+                    && property(&other, "large") == property(face.state, "large")
         };
         // Left and right along the face, seen from outside it.
         let [rx, rz] = match face.side {
@@ -82,7 +84,8 @@ What the mesher does with it:
   rectangle `uv`: a face that showed the whole of its own sprite shows that rectangle of the new one. The face
   keeps its tint, light, shading and render pass. A sprite index past the list or a `uv` outside 0 to 1 keeps the
   face as it was, with one log line; a picker that panics is asked no more.
-- The faces a picker answers skip resource-pack connected textures; the rest of the block keeps them.
+- A face drawn with an accepted `SpritePick::Sprite` skips resource-pack connected textures. Faces the picker
+  answers with `SpritePick::Keep`, and the rest of the block, keep them.
 
 `level` is the section's chunk and its eight neighbours: block states, their properties through
 `face.metadata`, fluids and light, but no block entities, so keep what decides the join (the multiblock's shape, its
