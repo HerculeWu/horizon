@@ -16,7 +16,8 @@ pub trait Hooks {
 A face sprite picker draws connected textures that only the mod knows how to join, as Create's
 `ConnectedTextureBehaviour` and `CTSpriteShiftEntry` do: an Item Vault joins the blocks of its own multiblock,
 a Fluid Tank's window depends on the tank's shape, and a casing joins casings of its own kind. Resource-pack
-connected textures (OptiFine's CTM, Fusion) join by block only; a picker reads block state properties too.
+connected textures (OptiFine's CTM, Fusion) can join by block or by complete block state; a picker can compare
+selected state properties and other context.
 `Hooks::register_face_sprite_pickers` registers a picker for some blocks and a list of block atlas sprites once at
 start. Each time a section meshes, every face of those blocks whose sprite is one of the list asks the picker's
 `pick(face, level)`, which answers `SpritePick::Keep` or `SpritePick::Sprite { sprite, uv }`: another sprite of
